@@ -140,6 +140,7 @@ test("HTML escaping neutralizes Telegram HTML metacharacters", () => {
 test("Arabic moderation command aliases normalize to supported commands", () => {
   assert.equal(normalizeCommand("/فحص@RoninBot"), "/ping");
   assert.equal(normalizeCommand("/مساعدة"), "/help");
+  assert.equal(normalizeCommand("/المساعدة@RoninBot"), "/help");
   assert.equal(normalizeCommand("/اوامر"), "/help");
   assert.equal(normalizeCommand("/أوامر@RoninBot"), "/help");
   assert.equal(normalizeCommand("/القوانين"), "/rules");
@@ -911,7 +912,10 @@ test("Arabic help command lists the supported moderation commands", async (t) =>
 
   assert.deepEqual(calls.map((call) => call.method), ["sendMessage"]);
   assert.match(calls[0].payload.text, /أوامر Ronin/);
-  assert.match(calls[0].payload.text, /\/مساعدة أو \/اوامر أو \/أوامر/);
+  assert.match(calls[0].payload.text, /\/مساعدة أو \/المساعدة أو \/اوامر أو \/أوامر/);
+  assert.match(calls[0].payload.text, /\/فحص أو \/حالة/);
+  assert.match(calls[0].payload.text, /\/قواعد أو \/القوانين/);
+  assert.match(calls[0].payload.text, /\/ملفي أو \/معلوماتي/);
   assert.match(calls[0].payload.text, /\/فك_الحظر أو \/الغاء_الحظر/);
   assert.match(calls[0].payload.text, /حظر/);
   assert.match(calls[0].payload.text, /ردّ على رسالة/);
