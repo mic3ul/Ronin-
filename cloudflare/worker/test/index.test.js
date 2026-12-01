@@ -213,7 +213,8 @@ function mockTelegramApi(t, memberStatus = "administrator") {
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const result = method === "getChatMember" ? { status: memberStatus } : true;
+    const status = typeof memberStatus === "function" ? memberStatus(payload) : memberStatus;
+    const result = method === "getChatMember" ? { status } : true;
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -224,7 +225,7 @@ function mockTelegramApi(t, memberStatus = "administrator") {
 }
 
 test("report moderation callback is bound to its stored report and cannot be replayed", async (t) => {
-  const calls = mockTelegramApi(t);
+  const calls = mockTelegramApi(t, (payload) => payload.chat_id === -200 ? "administrator" : "member");
   const DB = createFakeReportDb();
   const env = { DB, TELEGRAM_BOT_TOKEN: "test-token" };
   const callback = {
@@ -297,7 +298,8 @@ test("report delete callback reopens the report when Telegram does not confirm d
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const result = method === "getChatMember" ? { status: "administrator" }
+    const result = method === "getChatMember"
+      ? { status: payload.chat_id === -200 ? "administrator" : "member" }
       : method === "deleteMessage" ? false : true;
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
@@ -316,7 +318,7 @@ test("report delete callback reopens the report when Telegram does not confirm d
 
   assert.equal(DB.report.status, "open");
   assert.deepEqual(calls.map((call) => call.method), [
-    "getChatMember", "deleteMessage", "answerCallbackQuery",
+    "getChatMember", "getChatMember", "deleteMessage", "answerCallbackQuery",
   ]);
   assert.match(calls.at(-1).payload.text, /تعذر تنفيذ الإجراء/);
 });
@@ -351,6 +353,68 @@ test("report ban preserves the completed ban when message deletion is not confir
     "getChatMember", "getChatMember", "banChatMember", "deleteMessage", "answerCallbackQuery",
   ]);
   assert.match(calls.at(-1).payload.text, /تم حظر العضو، لكن تعذر حذف الرسالة/);
+});
+
+test("report delete rechecks target status and refuses to act if the target became an admin", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options.body || "{}");
+    calls.push({ method, payload });
+    const result = method === "getChatMember" ? { status: "administrator" } : true;
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "callback-delete-target-promoted",
+    data: "report_del|-100|55|42",
+    from: { id: 77 },
+    message: { chat: { id: -200 }, message_id: 900 },
+  });
+
+  assert.equal(DB.report.status, "open");
+  assert.deepEqual(calls.map((call) => call.method), [
+    "getChatMember", "getChatMember", "answerCallbackQuery",
+  ]);
+  assert.match(calls.at(-1).payload.text, /لا يمكن اتخاذ إجراء على مشرف/);
+});
+
+test("report delete fails closed when the target status cannot be verified", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options.body || "{}");
+    calls.push({ method, payload });
+    const result = method === "getChatMember"
+      ? { status: calls.filter((call) => call.method === "getChatMember").length === 1 ? "administrator" : "unknown" }
+      : true;
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "callback-delete-target-unknown",
+    data: "report_del|-100|55|42",
+    from: { id: 77 },
+    message: { chat: { id: -200 }, message_id: 900 },
+  });
+
+  assert.equal(DB.report.status, "open");
+  assert.deepEqual(calls.map((call) => call.method), [
+    "getChatMember", "getChatMember", "answerCallbackQuery",
+  ]);
+  assert.match(calls.at(-1).payload.text, /تعذر التحقق من صلاحيات العضو/);
 });
 
 function createProcessedUpdateDb({ status = "processing", stale = false } = {}) {
@@ -804,7 +868,7 @@ test("report ban refuses to target a group administrator even if the report is s
   assert.equal(DB.report.status, "open");
   assert.equal(calls.some((call) => call.method === "banChatMember"), false);
   assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
-  assert.match(calls.at(-1).payload.text, /لا يمكن حظر مشرف/);
+  assert.match(calls.at(-1).payload.text, /لا يمكن اتخاذ إجراء على مشرف/);
 });
 
 test("ban command does not proceed when the target administrator lookup fails", async (t) => {
