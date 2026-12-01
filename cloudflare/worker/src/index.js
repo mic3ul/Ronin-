@@ -384,21 +384,21 @@ export async function handleCallback(env, callback) {
     return;
   }
 
-  if (action === "report_ban") {
-    const targetIsAdmin = await isChatAdmin(env, chatId, userId).catch(() => null);
-    if (targetIsAdmin !== false) {
-      await env.DB.prepare(
-        "UPDATE reports SET status = 'open' WHERE report_chat_id = ? AND report_message_id = ? AND status = 'processing'"
-      ).bind(reportChatId, reportMessageId).run().catch(() => null);
-      await telegram(env, "answerCallbackQuery", {
-        callback_query_id: callback.id,
-        text: targetIsAdmin
-          ? "لا يمكن حظر مشرف في المجموعة. لم يُنفذ أي إجراء."
-          : "تعذر التحقق من صلاحيات العضو؛ لم يتم الحظر. حاول مجدداً.",
-        show_alert: true,
-      }).catch(() => null);
-      return;
-    }
+  // Membership can change after a report is submitted. Re-check the target
+  // immediately before either destructive action and fail closed on uncertainty.
+  const targetIsAdmin = await isChatAdmin(env, chatId, userId).catch(() => null);
+  if (targetIsAdmin !== false) {
+    await env.DB.prepare(
+      "UPDATE reports SET status = 'open' WHERE report_chat_id = ? AND report_message_id = ? AND status = 'processing'"
+    ).bind(reportChatId, reportMessageId).run().catch(() => null);
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: targetIsAdmin
+        ? "لا يمكن اتخاذ إجراء على مشرف في المجموعة. لم يُنفذ أي إجراء."
+        : "تعذر التحقق من صلاحيات العضو؛ لم يتم تنفيذ الإجراء. حاول مجدداً.",
+      show_alert: true,
+    }).catch(() => null);
+    return;
   }
 
   let banned = false;
