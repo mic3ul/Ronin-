@@ -318,7 +318,7 @@ test("report delete callback reopens the report when Telegram does not confirm d
 
   assert.equal(DB.report.status, "open");
   assert.deepEqual(calls.map((call) => call.method), [
-    "getChatMember", "deleteMessage", "answerCallbackQuery",
+    "getChatMember", "getChatMember", "deleteMessage", "answerCallbackQuery",
   ]);
   assert.match(calls.at(-1).payload.text, /تعذر تنفيذ الإجراء/);
 });
