@@ -353,6 +353,68 @@ test("report ban preserves the completed ban when message deletion is not confir
   assert.match(calls.at(-1).payload.text, /تم حظر العضو، لكن تعذر حذف الرسالة/);
 });
 
+test("report delete rechecks target status and refuses to act if the target became an admin", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options.body || "{}");
+    calls.push({ method, payload });
+    const result = method === "getChatMember" ? { status: "administrator" } : true;
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "callback-delete-target-promoted",
+    data: "report_del|-100|55|42",
+    from: { id: 77 },
+    message: { chat: { id: -200 }, message_id: 900 },
+  });
+
+  assert.equal(DB.report.status, "open");
+  assert.deepEqual(calls.map((call) => call.method), [
+    "getChatMember", "getChatMember", "answerCallbackQuery",
+  ]);
+  assert.match(calls.at(-1).payload.text, /لا يمكن اتخاذ إجراء على مشرف/);
+});
+
+test("report delete fails closed when the target status cannot be verified", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options.body || "{}");
+    calls.push({ method, payload });
+    const result = method === "getChatMember"
+      ? { status: calls.filter((call) => call.method === "getChatMember").length === 1 ? "administrator" : "unknown" }
+      : true;
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "callback-delete-target-unknown",
+    data: "report_del|-100|55|42",
+    from: { id: 77 },
+    message: { chat: { id: -200 }, message_id: 900 },
+  });
+
+  assert.equal(DB.report.status, "open");
+  assert.deepEqual(calls.map((call) => call.method), [
+    "getChatMember", "getChatMember", "answerCallbackQuery",
+  ]);
+  assert.match(calls.at(-1).payload.text, /تعذر التحقق من صلاحيات العضو/);
+});
+
 function createProcessedUpdateDb({ status = "processing", stale = false } = {}) {
   const row = { status, stale };
   return {
