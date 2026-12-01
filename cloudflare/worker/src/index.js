@@ -83,7 +83,11 @@ export function normalizeCommandToken(token) {
 }
 export function extractMusicQuery(normalizedText, buttonCommand = null) {
   const commandText = buttonCommand || normalizedText || "";
-  return String(commandText).replace(/^(?:\/يوت|\/yt|\/music)(?:@\w+)?\s*/i, "").trim();
+  return String(commandText).replace(/^(?:\/music|\/موسيقى)(?:@\w+)?\s*/i, "").trim();
+}
+
+export function isMusicSearchCommand(command) {
+  return command === "/music" || command === "/موسيقى";
 }
 function isMedia(message) { return ["photo", "video", "document", "audio", "voice", "video_note", "animation", "sticker"].some((key) => Boolean(message[key])); }
 function containsLink(message, text) {
@@ -135,7 +139,7 @@ const CATEGORY_CARDS = {
   profile: { title: "👤 الملف والتفاعل", photo: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=1000&auto=format&fit=crop&q=85", description: "تابع مستواك ونقاطك وترتيبك داخل المجموعة.", buttons: [[["ملفي","/ملفي"],["المتصدرون","/المتصدرين"]],[["الحضور اليومي","/حضور"],["معرّفاتي","/ايدي"]]] },
   ranks: { title: "🏅 الرتب", photo: "https://images.unsplash.com/photo-1513151233558-d860c5398176?w=1000&auto=format&fit=crop&q=85", description: "نظام الرتب والصلاحيات داخل المجموعة.", buttons: [[["عرض الرتب","/الرتب"]]] },
   moderation: { title: "🛡️ الإدارة والحماية", photo: "https://images.unsplash.com/photo-1560253023-3ec5d502959f?w=1000&auto=format&fit=crop&q=85", description: "أوامر الإشراف تعمل بالرد على رسالة العضو.", buttons: [[["القوانين","/القوانين"],["طريقة البلاغ","/بلاغ"]]] },
-  privacy: { title: "✉️ الخصوصية والموسيقى", photo: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=1000&auto=format&fit=crop&q=85", description: "أرسل همسة بالرد على رسالة العضو، اختر نصاً أو وسائط، ثم أكملها في الخاص. الردود تصل سراً داخل المجموعة.", buttons: [[["شرح الهمسة","/whisper_help"],["بحث موسيقي","/يوت"]]] }
+  privacy: { title: "✉️ الخصوصية والموسيقى", photo: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=1000&auto=format&fit=crop&q=85", description: "أرسل همسة بالرد على رسالة العضو، اختر نصاً أو وسائط، ثم أكملها في الخاص. الردود تصل سراً داخل المجموعة.", buttons: [[["شرح الهمسة","/whisper_help"],["بحث موسيقي","/موسيقى"]]] }
 };
 async function sendCategoryCard(env, chatId, key) {
   const card = CATEGORY_CARDS[key];
@@ -762,7 +766,7 @@ async function handleCommands(env, message, member) {
     return true;
   }
   const aliases = {
-    "يوت":"/يوت", "yt":"/yt", "music":"/music", "موسيقى":"/يوت",
+    "music":"/music", "موسيقى":"/موسيقى",
     "همسة":"/همسة", "whisper":"/whisper", "العاب":"/العاب", "ألعاب":"/العاب", "games":"/games",
     "سؤال":"/سؤال", "quiz":"/quiz", "سيارات":"/سيارات", "cars":"/cars",
     "صراحة":"/صراحة", "truth":"/truth", "هذا_ام_ذاك":"/هذا_ام_ذاك", "wyr":"/wyr",
@@ -784,7 +788,7 @@ async function handleCommands(env, message, member) {
     "🧠 سؤال": "/سؤال", "🚘 سيارات": "/سيارات", "🎭 صراحة": "/صراحة",
     "✊ حجر ورقة مقص": "/حجر", "⚖️ هذا أم ذاك": "/هذا_ام_ذاك", "🪙 رمية عملة": "/عملة",
     "📅 حضوري": "/حضور", "📜 المساعدة": "/مساعدة", "🆔 معرّفاتي": "/ايدي",
-    "📩 همسة": "/whisper", "🎵 موسيقى": "/يوت", "📋 القوانين": "/القوانين", "🚨 بلاغ": "/بلاغ"
+    "📩 همسة": "/whisper", "🎵 موسيقى": "/موسيقى", "📋 القوانين": "/القوانين", "🚨 بلاغ": "/بلاغ"
   };
   if (/^همسة(?:\s|$)/i.test(text) || /^\/whisper(?:@\w+)?(?:\s|$)/i.test(text) || /^\/همسة(?:\s|$)/i.test(text)) return handleWhisper(env, message, text);
   const command = buttonCommands[text] || canonical;
@@ -893,7 +897,7 @@ async function handleCommands(env, message, member) {
     await sendText(env, chatId, WHISPER_HELP_TEXT);
     return true;
   }
-  if (["/يوت", "/yt", "/music"].includes(command)) {
+  if (isMusicSearchCommand(command)) {
     const query = extractMusicQuery(normalizedText, buttonCommands[text]);
     try { await searchMusic(env, chatId, query); }
     catch (error) { console.error("Music search failed", error); await sendText(env, chatId, "تعذر البحث الموسيقي الآن. حاول بعد قليل."); }
