@@ -213,7 +213,8 @@ function mockTelegramApi(t, memberStatus = "administrator") {
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const result = method === "getChatMember" ? { status: memberStatus } : true;
+    const status = typeof memberStatus === "function" ? memberStatus(payload) : memberStatus;
+    const result = method === "getChatMember" ? { status } : true;
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -224,7 +225,7 @@ function mockTelegramApi(t, memberStatus = "administrator") {
 }
 
 test("report moderation callback is bound to its stored report and cannot be replayed", async (t) => {
-  const calls = mockTelegramApi(t);
+  const calls = mockTelegramApi(t, (payload) => payload.chat_id === -200 ? "administrator" : "member");
   const DB = createFakeReportDb();
   const env = { DB, TELEGRAM_BOT_TOKEN: "test-token" };
   const callback = {
@@ -297,7 +298,8 @@ test("report delete callback reopens the report when Telegram does not confirm d
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const result = method === "getChatMember" ? { status: "administrator" }
+    const result = method === "getChatMember"
+      ? { status: payload.chat_id === -200 ? "administrator" : "member" }
       : method === "deleteMessage" ? false : true;
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
@@ -866,7 +868,7 @@ test("report ban refuses to target a group administrator even if the report is s
   assert.equal(DB.report.status, "open");
   assert.equal(calls.some((call) => call.method === "banChatMember"), false);
   assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
-  assert.match(calls.at(-1).payload.text, /لا يمكن حظر مشرف/);
+  assert.match(calls.at(-1).payload.text, /لا يمكن اتخاذ إجراء على مشرف/);
 });
 
 test("ban command does not proceed when the target administrator lookup fails", async (t) => {
