@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -75,12 +75,17 @@ test("command normalization strips Telegram bot mentions without losing command 
   assert.equal(normalizeCommandToken("/help"), "/help");
 });
 
-test("music query extraction supports natural aliases, bot mentions, and keyboard prompts", () => {
-  assert.equal(extractMusicQuery("/yt Drake"), "Drake");
+test("music search uses dedicated aliases and does not shadow YouTube commands", () => {
+  assert.equal(isMusicSearchCommand("/music"), true);
+  assert.equal(isMusicSearchCommand("/موسيقى"), true);
+  assert.equal(isMusicSearchCommand("/yt"), false);
+  assert.equal(isMusicSearchCommand("/يوت"), false);
   assert.equal(extractMusicQuery("/music Song title"), "Song title");
-  assert.equal(extractMusicQuery("/يوت أغنية عربية"), "أغنية عربية");
-  assert.equal(extractMusicQuery("/yt@RoninBot Radiohead"), "Radiohead");
-  assert.equal(extractMusicQuery("/يوت", "/يوت"), "");
+  assert.equal(extractMusicQuery("/موسيقى أغنية عربية"), "أغنية عربية");
+  assert.equal(extractMusicQuery("/music@RoninBot Radiohead"), "Radiohead");
+  assert.equal(extractMusicQuery("/موسيقى", "/موسيقى"), "");
+  assert.equal(extractMusicQuery("/yt Drake"), "/yt Drake");
+  assert.equal(extractMusicQuery("/يوت أغنية عربية"), "/يوت أغنية عربية");
 });
 
 test("moderation failure messages escape HTML and use a real line break", () => {
