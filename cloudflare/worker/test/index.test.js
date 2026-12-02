@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isYouTubeSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -86,6 +86,83 @@ test("music search uses dedicated aliases and does not shadow YouTube commands",
   assert.equal(extractMusicQuery("/موسيقى", "/موسيقى"), "");
   assert.equal(extractMusicQuery("/yt Drake"), "/yt Drake");
   assert.equal(extractMusicQuery("/يوت أغنية عربية"), "/يوت أغنية عربية");
+});
+
+test("YouTube aliases are recognized independently from music search", () => {
+  for (const command of ["/yt", "!yt", "/youtube", "!youtube", "/يوت", "!يوت", "/يوتيوب", "!يوتيوب", "/بحث", "!بحث"]) {
+    assert.equal(isYouTubeSearchCommand(command), true, command);
+  }
+  assert.equal(isYouTubeSearchCommand(normalizeCommandToken("/yt@RoninBot")), true);
+  assert.equal(isYouTubeSearchCommand(normalizeCommandToken("!yt@RoninBot")), true);
+  assert.equal(isYouTubeSearchCommand("/music"), false);
+  assert.equal(isYouTubeSearchCommand("/موسيقى"), false);
+});
+
+test("YouTube commands receive a clear Worker capability notice instead of music results", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options.body || "{}");
+    calls.push({ method, payload });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 901 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async run() { return { meta: { changes: 1 } }; },
+            async first() {
+              if (sql.startsWith("SELECT chat_id FROM allowed_groups")) return { chat_id: values[0] };
+              if (sql.startsWith("SELECT user_id, message_count")) {
+                return { user_id: values[0], message_count: 0, reputation_points: 0, profanity_violations: 0, spam_violations: 0 };
+              }
+              return null;
+            },
+          };
+        },
+      };
+    },
+  };
+  const env = {
+    DB,
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  };
+  const commands = [
+    "/yt Drake",
+    "/youtube Drake",
+    "/يوت دريك",
+    "/يوتيوب دريك",
+    "/بحث دريك",
+    "!yt Drake",
+    "!youtube Drake",
+    "!يوت دريك",
+    "!يوتيوب دريك",
+    "!بحث دريك",
+    "/yt@RoninBot Drake",
+    "!yt@RoninBot Drake",
+  ];
+
+  for (let index = 0; index < commands.length; index += 1) {
+    await handleMessage(env, {
+      chat: { id: -100123, type: "supergroup", title: "Test group" },
+      from: { id: 456, first_name: "Member" },
+      message_id: 1000 + index,
+      text: commands[index],
+    });
+  }
+
+  assert.equal(calls.length, commands.length);
+  assert.ok(calls.every((call) => call.method === "sendMessage"));
+  assert.ok(calls.every((call) => call.payload.text.includes("بحث YouTube غير متاح")));
+  assert.ok(calls.every((call) => !/Apple Music|Deezer/i.test(call.payload.text)));
 });
 
 test("moderation failure messages escape HTML and use a real line break", () => {

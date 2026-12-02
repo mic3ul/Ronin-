@@ -89,6 +89,10 @@ export function extractMusicQuery(normalizedText, buttonCommand = null) {
 export function isMusicSearchCommand(command) {
   return command === "/music" || command === "/موسيقى";
 }
+
+export function isYouTubeSearchCommand(command) {
+  return ["/yt", "!yt", "/youtube", "!youtube", "/يوت", "!يوت", "/يوتيوب", "!يوتيوب", "/بحث", "!بحث"].includes(command);
+}
 function isMedia(message) { return ["photo", "video", "document", "audio", "voice", "video_note", "animation", "sticker"].some((key) => Boolean(message[key])); }
 function containsLink(message, text) {
   const entities = (message.entities || []).concat(message.caption_entities || []);
@@ -895,6 +899,14 @@ async function handleCommands(env, message, member) {
   }
   if (["/whisper_help", "/همسة_مساعدة"].includes(command)) {
     await sendText(env, chatId, WHISPER_HELP_TEXT);
+    return true;
+  }
+  if (isYouTubeSearchCommand(command)) {
+    await sendText(
+      env,
+      chatId,
+      "بحث YouTube غير متاح في نسخة Cloudflare حالياً. استخدم نسخة Python لعرض عنوان الفيديو والقناة والمدة ورابط المشاهدة فقط."
+    );
     return true;
   }
   if (isMusicSearchCommand(command)) {
