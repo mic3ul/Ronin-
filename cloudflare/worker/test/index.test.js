@@ -89,10 +89,11 @@ test("music search uses dedicated aliases and does not shadow YouTube commands",
 });
 
 test("YouTube aliases are recognized independently from music search", () => {
-  for (const command of ["/yt", "/youtube", "/يوت", "/يوتيوب", "/بحث"]) {
+  for (const command of ["/yt", "!yt", "/youtube", "!youtube", "/يوت", "!يوت", "/يوتيوب", "!يوتيوب", "/بحث", "!بحث"]) {
     assert.equal(isYouTubeSearchCommand(command), true, command);
   }
   assert.equal(isYouTubeSearchCommand(normalizeCommandToken("/yt@RoninBot")), true);
+  assert.equal(isYouTubeSearchCommand(normalizeCommandToken("!yt@RoninBot")), true);
   assert.equal(isYouTubeSearchCommand("/music"), false);
   assert.equal(isYouTubeSearchCommand("/موسيقى"), false);
 });
@@ -140,7 +141,13 @@ test("YouTube commands receive a clear Worker capability notice instead of music
     "/يوت دريك",
     "/يوتيوب دريك",
     "/بحث دريك",
+    "!yt Drake",
+    "!youtube Drake",
+    "!يوت دريك",
+    "!يوتيوب دريك",
+    "!بحث دريك",
     "/yt@RoninBot Drake",
+    "!yt@RoninBot Drake",
   ];
 
   for (let index = 0; index < commands.length; index += 1) {
