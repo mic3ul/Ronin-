@@ -178,7 +178,7 @@ direct YouTube links. It does not download or re-host YouTube media.
 The Cloudflare Worker does **not** currently port that YouTube handler.
 In this Worker, `/music <query>` and `/موسيقى <query>` route to Apple
 Music search with a Deezer fallback and may send provider preview clips. The
-YouTube commands `/yt`, `/youtube`, `/يوت`, `/يوتيوب`, and `/بحث` are
+YouTube commands `/yt`, `/youtube`, `/يوت`, `/يوتيوب`, and `/بحث` (plus their `!`-prefixed forms) are
 not mapped to music. This Worker does not yet implement YouTube search; it replies with a clear Arabic notice when one of those YouTube commands is used. Use
 the Python runtime for metadata-only YouTube results until a safe Worker port
 is added. The two runtimes are not feature-identical. The notice is informational only; the Worker does not fetch, download, proxy, or re-host YouTube media.
