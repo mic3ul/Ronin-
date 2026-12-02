@@ -91,7 +91,7 @@ export function isMusicSearchCommand(command) {
 }
 
 export function isYouTubeSearchCommand(command) {
-  return ["/yt", "/youtube", "/يوت", "/يوتيوب", "/بحث"].includes(command);
+  return ["/yt", "!yt", "/youtube", "!youtube", "/يوت", "!يوت", "/يوتيوب", "!يوتيوب", "/بحث", "!بحث"].includes(command);
 }
 function isMedia(message) { return ["photo", "video", "document", "audio", "voice", "video_note", "animation", "sticker"].some((key) => Boolean(message[key])); }
 function containsLink(message, text) {
