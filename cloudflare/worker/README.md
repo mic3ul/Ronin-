@@ -181,4 +181,4 @@ Music search with a Deezer fallback and may send provider preview clips. The
 YouTube commands `/yt`, `/youtube`, `/يوت`, `/يوتيوب`, and `/بحث` are
 not mapped to music. This Worker does not yet implement YouTube search; it replies with a clear Arabic notice when one of those YouTube commands is used. Use
 the Python runtime for metadata-only YouTube results until a safe Worker port
-is added. The two runtimes are not feature-identical.
+is added. The two runtimes are not feature-identical. The notice is informational only; the Worker does not fetch, download, proxy, or re-host YouTube media.
