@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isYouTubeSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
+  // Positive IDs must never activate a group, even if accidentally configured.
+  assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, 42), false);
+  assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[42]" }, 42), false);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "not-json" }, -100123), false);
 });
