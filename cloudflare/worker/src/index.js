@@ -55,11 +55,11 @@ function parseIds(value) {
 
     const ids = parsed.flatMap((entry) => {
       if (typeof entry === "number") {
-        return Number.isSafeInteger(entry) ? [entry] : [];
+        return Number.isSafeInteger(entry) && entry < 0 ? [entry] : [];
       }
       if (typeof entry === "string" && /^-?\d+$/.test(entry)) {
         const id = Number(entry);
-        return Number.isSafeInteger(id) ? [id] : [];
+        return Number.isSafeInteger(id) && id < 0 ? [id] : [];
       }
       return [];
     });
@@ -74,7 +74,7 @@ export function isConfiguredGroup(env, chatId) {
     : typeof chatId === "string" && /^-?\d+$/.test(chatId)
       ? Number(chatId)
       : NaN;
-  return Number.isSafeInteger(id) && parseIds(env?.MAIN_GROUP_IDS).has(id);
+  return Number.isSafeInteger(id) && id < 0 && parseIds(env?.MAIN_GROUP_IDS).has(id);
 }
 function isGroup(chat) { return chat && (chat.type === "group" || chat.type === "supergroup"); }
 function getText(message) { return message.text || message.caption || ""; }
