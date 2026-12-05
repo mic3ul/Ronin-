@@ -272,7 +272,9 @@ async function sendRoninWelcome(env, chatId, group = false) {
 }
 async function isChatAdmin(env, chatId, userId) {
   const member = await telegram(env, "getChatMember", { chat_id: chatId, user_id: userId });
-  return member.status === "creator" || member.status === "administrator";
+  if (member?.status === "creator" || member?.status === "administrator") return true;
+  if (["member", "restricted", "left", "kicked"].includes(member?.status)) return false;
+  throw new Error("Telegram returned an unknown or invalid chat-member status");
 }
 const RANKS = {
   member: { level: 0, label: "عضو" },
@@ -921,7 +923,13 @@ async function handleCommands(env, message, member) {
       await sendText(env, chatId, "ردّ على رسالة العضو المراد الإبلاغ عنه. استقبال البلاغات غير مفعّل حتى تُضبط قناة البلاغات.");
       return true;
     }
-    if (await isChatAdmin(env, chatId, target.from.id).catch(() => false)) { await sendText(env, chatId, "لا يمكن الإبلاغ عن مشرفي المجموعة."); return true; }
+    const targetAdmin = await isChatAdmin(env, chatId, target.from.id).catch(() => null);
+    if (targetAdmin !== false) {
+      await sendText(env, chatId, targetAdmin === true
+        ? "لا يمكن الإبلاغ عن مشرفي المجموعة."
+        : "تعذر التحقق من صلاحيات العضو الآن. لم يُرسل البلاغ؛ حاول لاحقاً.");
+      return true;
+    }
     const note = await sendText(env, env.REPORTS_CHAT_ID,
       formatReportMessage(message.chat, target.from, message.from, getText(target)),
       { reply_markup: { inline_keyboard: [[
@@ -1014,7 +1022,13 @@ async function handleCommands(env, message, member) {
   if (["/ban", "!ban", "/unban", "!unban"].includes(command)) {
     if (!message.reply_to_message || !message.reply_to_message.from || !await isChatAdmin(env, chatId, message.from.id).catch(() => false)) return true;
     const targetId = message.reply_to_message.from.id;
-    if (await isChatAdmin(env, chatId, targetId).catch(() => false)) { await sendText(env, chatId, "I cannot ban or unban a group administrator."); return true; }
+    const targetAdmin = await isChatAdmin(env, chatId, targetId).catch(() => null);
+    if (targetAdmin !== false) {
+      await sendText(env, chatId, targetAdmin === true
+        ? "لا يمكن حظر مشرف المجموعة أو فك حظره."
+        : "تعذر التحقق من صلاحيات العضو الآن. لم يُنفذ أي إجراء؛ حاول لاحقاً.");
+      return true;
+    }
     const method = command.endsWith("unban") ? "unbanChatMember" : "banChatMember";
     await telegram(env, method, { chat_id: chatId, user_id: targetId });
     await sendText(env, chatId, method === "banChatMember" ? "User banned." : "User unbanned.");
@@ -1187,7 +1201,7 @@ export async function handleMessage(env, message, edited = false) {
   if (!groupMember) return;
   const text = getText(message);
   if (!edited && !/^\//.test(text.trim()) && await isRepeatedMessage(env,message).catch(error=>{console.warn("duplicate detection failed",error);return false;})) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => false)) {
+    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) {
       await recordClean(env.DB, userId, message.chat.id);
       return;
     }
