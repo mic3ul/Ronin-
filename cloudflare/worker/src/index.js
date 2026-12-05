@@ -270,7 +270,7 @@ async function sendRoninWelcome(env, chatId, group = false) {
   }
   await sendText(env, chatId, caption, extra);
 }
-async function isChatAdmin(env, chatId, userId) {
+export async function isChatAdmin(env, chatId, userId) {
   const member = await telegram(env, "getChatMember", { chat_id: chatId, user_id: userId });
   if (member?.status === "creator" || member?.status === "administrator") return true;
   if (["member", "restricted", "left", "kicked"].includes(member?.status)) return false;
@@ -1224,7 +1224,7 @@ export async function handleMessage(env, message, edited = false) {
   const lowEmoji = isSingleEmoji(text) && groupReputation < Number(env.SINGLE_EMOJI_REP_THRESHOLD || DEFAULTS.emoji);
   const moderationReason = reason || (lowMedia ? "media from low-reputation account" : null) || (lowLink ? "link from low-reputation account" : null) || (lowEmoji ? "single-emoji spam" : null);
   if (moderationReason) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => false)) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
+    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
     try {
       await telegramConfirmed(env, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id });
     } catch (error) {
