@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isYouTubeSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isChatAdmin, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isYouTubeSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   // Positive IDs must never activate a group, even if accidentally configured.
@@ -353,6 +353,14 @@ function createFakeReportDb({ failFinalization = false } = {}) {
     },
   };
 }
+
+test("unknown Telegram member statuses are rejected instead of treated as non-admin", async (t) => {
+  mockTelegramApi(t, { memberStatus: null });
+  await assert.rejects(
+    isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77),
+    /unknown or invalid chat-member status/,
+  );
+});
 
 function mockTelegramApi(t, { memberStatus = "administrator", results = {} } = {}) {
   const calls = [];
