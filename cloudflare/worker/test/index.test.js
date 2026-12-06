@@ -1146,3 +1146,10 @@ test("a delivered whisper stays locked when D1 cannot commit its opened state", 
   assert.equal(deliveries().length, 1);
   assert.equal(DB.whisper.status, "opening");
 });
+
+
+test("moderation skips reputation rewards when Telegram admin verification is unavailable", async () => {
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.equal((source.match(/const senderAdmin = await isChatAdmin\(env, message\.chat\.id, userId\)\.catch\(\(\) => null\);/g) || []).length, 2);
+  assert.equal((source.match(/if \(senderAdmin === null\) return;/g) || []).length, 2);
+});
