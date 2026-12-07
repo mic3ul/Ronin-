@@ -1153,3 +1153,30 @@ test("moderation skips reputation rewards when Telegram admin verification is un
   assert.equal((source.match(/const senderAdmin = await isChatAdmin\(env, message\.chat\.id, userId\)\.catch\(\(\) => null\);/g) || []).length, 2);
   assert.equal((source.match(/if \(senderAdmin === null\) return;/g) || []).length, 2);
 });
+
+
+test("Telegram administrator lookup recognizes only the documented membership statuses", async (t) => {
+  for (const status of ["creator", "administrator"]) {
+    const calls = mockTelegramApi(t, { memberStatus: status });
+    assert.equal(await isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77), true);
+    assert.equal(calls.filter((call) => call.method === "getChatMember").length, 1);
+  }
+  for (const status of ["member", "restricted", "left", "kicked"]) {
+    mockTelegramApi(t, { memberStatus: status });
+    assert.equal(await isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77), false);
+  }
+});
+
+test("Telegram administrator lookup propagates API failures instead of treating them as non-admin", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ok: false,
+    description: "simulated Telegram outage",
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await assert.rejects(
+    isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77),
+    /Telegram getChatMember failed: simulated Telegram outage/,
+  );
+});
