@@ -1210,7 +1210,7 @@ async function assertModerationDoesNotMutateReputationWhenAdminLookupFails({ dup
   assert.equal(telegramCalls.filter((method) => method === "getChatMember").length, 1);
   assert.equal(telegramCalls.includes("deleteMessage"), false);
   assert.equal(statements.some((sql) => /UPDATE (?:members|group_members)/.test(sql)), false);
-  assert.equal(statements.some((sql) => /^UPDATE members SET (?:spam_violations|profanity_violations)\\b/i.test(sql.trim())), false);
+  assert.equal(statements.some((sql) => /^UPDATE members SET (?:spam_violations|profanity_violations)\s*=/i.test(sql.trim())), false);
 }
 
 test("duplicate moderation performs no deletion, penalty, or reputation reward when Telegram lookup fails", async () => {
