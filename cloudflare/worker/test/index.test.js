@@ -1146,3 +1146,104 @@ test("a delivered whisper stays locked when D1 cannot commit its opened state", 
   assert.equal(deliveries().length, 1);
   assert.equal(DB.whisper.status, "opening");
 });
+
+
+async function assertModerationDoesNotMutateReputationWhenAdminLookupFails({ duplicate }) {
+  const statements = [];
+  const telegramCalls = [];
+  const DB = {
+    prepare(sql) {
+      statements.push(sql);
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async run() {
+          if (sql.includes("INSERT INTO duplicate_messages")) {
+            return { meta: { changes: duplicate ? 0 : 1 } };
+          }
+          return { meta: { changes: 1 } };
+        },
+        async first() {
+          if (sql.startsWith("SELECT chat_id FROM allowed_groups")) return { chat_id: values[0] };
+          if (sql.startsWith("SELECT user_id, message_count")) {
+            return { user_id: values[0], message_count: 0, reputation_points: 0, profanity_violations: 0, spam_violations: 0 };
+          }
+          if (sql.startsWith("SELECT chat_id, user_id, message_count")) {
+            return { chat_id: values[0], user_id: values[1], message_count: 0, reputation_points: 0 };
+          }
+          return null;
+        },
+      };
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const method = String(url).split("/").pop();
+    telegramCalls.push(method);
+    if (method === "getChatMember") {
+      return new Response(JSON.stringify({ ok: false, description: "simulated Telegram outage" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, result: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    await handleMessage({
+      DB,
+      MAIN_GROUP_IDS: "[-100123]",
+      TELEGRAM_BOT_TOKEN: "test-token",
+      SPAM_TOKENS: "known_spam_token",
+    }, {
+      chat: { id: -100123, type: "supergroup", title: "Test group" },
+      from: { id: 456, first_name: "Member" },
+      message_id: duplicate ? 1002 : 1001,
+      text: duplicate ? "repeated harmless text" : "known_spam_token",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(telegramCalls.filter((method) => method === "getChatMember").length, 1);
+  assert.equal(telegramCalls.includes("deleteMessage"), false);
+  assert.equal(statements.some((sql) => /UPDATE (?:members|group_members)/.test(sql)), false);
+  assert.equal(statements.some((sql) => /^UPDATE members SET (?:spam_violations|profanity_violations)\s*=/i.test(sql.trim())), false);
+}
+
+test("duplicate moderation performs no deletion, penalty, or reputation reward when Telegram lookup fails", async () => {
+  await assertModerationDoesNotMutateReputationWhenAdminLookupFails({ duplicate: true });
+});
+
+test("spam moderation performs no deletion, penalty, or reputation reward when Telegram lookup fails", async () => {
+  await assertModerationDoesNotMutateReputationWhenAdminLookupFails({ duplicate: false });
+});
+
+
+test("Telegram administrator lookup recognizes only the documented membership statuses", async (t) => {
+  for (const status of ["creator", "administrator"]) {
+    const calls = mockTelegramApi(t, { memberStatus: status });
+    assert.equal(await isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77), true);
+    assert.equal(calls.filter((call) => call.method === "getChatMember").length, 1);
+  }
+  for (const status of ["member", "restricted", "left", "kicked"]) {
+    mockTelegramApi(t, { memberStatus: status });
+    assert.equal(await isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77), false);
+  }
+});
+
+test("Telegram administrator lookup propagates API failures instead of treating them as non-admin", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ok: false,
+    description: "simulated Telegram outage",
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await assert.rejects(
+    isChatAdmin({ TELEGRAM_BOT_TOKEN: "test-token" }, -100123, 77),
+    /Telegram getChatMember failed: simulated Telegram outage/,
+  );
+});

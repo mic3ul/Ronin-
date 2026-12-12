@@ -1201,7 +1201,9 @@ export async function handleMessage(env, message, edited = false) {
   if (!groupMember) return;
   const text = getText(message);
   if (!edited && !/^\//.test(text.trim()) && await isRepeatedMessage(env,message).catch(error=>{console.warn("duplicate detection failed",error);return false;})) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) {
+    const senderAdmin = await isChatAdmin(env, message.chat.id, userId).catch(() => null);
+    if (senderAdmin === null) return;
+    if (senderAdmin) {
       await recordClean(env.DB, userId, message.chat.id);
       return;
     }
@@ -1224,7 +1226,9 @@ export async function handleMessage(env, message, edited = false) {
   const lowEmoji = isSingleEmoji(text) && groupReputation < Number(env.SINGLE_EMOJI_REP_THRESHOLD || DEFAULTS.emoji);
   const moderationReason = reason || (lowMedia ? "media from low-reputation account" : null) || (lowLink ? "link from low-reputation account" : null) || (lowEmoji ? "single-emoji spam" : null);
   if (moderationReason) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
+    const senderAdmin = await isChatAdmin(env, message.chat.id, userId).catch(() => null);
+    if (senderAdmin === null) return;
+    if (senderAdmin) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
     try {
       await telegramConfirmed(env, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id });
     } catch (error) {
