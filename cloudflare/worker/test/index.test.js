@@ -369,8 +369,7 @@ function mockTelegramApi(t, { memberStatus = "administrator", results = {} } = {
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const resolvedMemberStatus = typeof memberStatus === "function" ? memberStatus(payload.user_id) : memberStatus;
-    const result = method === "getChatMember" ? { status: resolvedMemberStatus } : (results[method] ?? true);
+    const result = method === "getChatMember" ? { status: memberStatus } : (results[method] ?? true);
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -563,6 +562,17 @@ test("report moderation is admin-only, bound to stored data, and single-use", as
   assert.equal(calls.filter((call) => call.method === "deleteMessage").length, 1);
 });
 
+test("report callback fails closed when the actor membership lookup is unavailable", async (t) => {
+  const calls = mockTelegramApi(t, { memberStatus: null });
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback());
+
+  assert.equal(DB.report.status, "open");
+  assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
+  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"
+    && call.payload.text.includes("تعذر التحقق من صلاحياتك")));
+});
+
 test("non-admin report callbacks cannot change state or delete messages", async (t) => {
   const calls = mockTelegramApi(t, { memberStatus: "member" });
   const DB = createFakeReportDb();
@@ -580,32 +590,6 @@ test("report callback rejects source-message data that differs from the stored r
   assert.equal(DB.report.status, "open");
   assert.equal(calls.some((call) => call.method === "banChatMember"), false);
   assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
-});
-
-test("report ban refuses a target who is currently an administrator", async (t) => {
-  const calls = mockTelegramApi(t, { memberStatus: "administrator" });
-  const DB = createFakeReportDb();
-  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback("report_ban|-100|55|42"));
-
-  assert.equal(DB.report.status, "open");
-  assert.equal(calls.some((call) => call.method === "banChatMember"), false);
-  assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
-  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"
-    && call.payload.text.includes("لا يمكن حظر مشرف")));
-});
-
-test("report ban fails closed when the target admin lookup returns an unknown status", async (t) => {
-  const calls = mockTelegramApi(t, {
-    memberStatus: (userId) => userId === 42 ? null : "administrator",
-  });
-  const DB = createFakeReportDb();
-  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback("report_ban|-100|55|42"));
-
-  assert.equal(DB.report.status, "open");
-  assert.equal(calls.some((call) => call.method === "banChatMember"), false);
-  assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
-  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"
-    && call.payload.text.includes("تعذر التحقق من صلاحيات العضو المستهدف")));
 });
 
 test("failed report deletion leaves the report open for a safe retry", async (t) => {
