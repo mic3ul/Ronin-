@@ -369,7 +369,8 @@ function mockTelegramApi(t, { memberStatus = "administrator", results = {} } = {
     const method = String(url).split("/").pop();
     const payload = JSON.parse(options.body || "{}");
     calls.push({ method, payload });
-    const result = method === "getChatMember" ? { status: memberStatus } : (results[method] ?? true);
+    const resolvedMemberStatus = typeof memberStatus === "function" ? memberStatus(payload.user_id) : memberStatus;
+    const result = method === "getChatMember" ? { status: resolvedMemberStatus } : (results[method] ?? true);
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -579,6 +580,34 @@ test("report callback rejects source-message data that differs from the stored r
   assert.equal(DB.report.status, "open");
   assert.equal(calls.some((call) => call.method === "banChatMember"), false);
   assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
+});
+
+test("report ban refuses a target who is currently an administrator", async (t) => {
+  const calls = mockTelegramApi(t, {
+    memberStatus: (userId) => userId === 42 ? "administrator" : "administrator",
+  });
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback("report_ban|-100|55|42"));
+
+  assert.equal(DB.report.status, "open");
+  assert.equal(calls.some((call) => call.method === "banChatMember"), false);
+  assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
+  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"
+    && call.payload.text.includes("لا يمكن حظر مشرف")));
+});
+
+test("report ban fails closed when the target admin lookup returns an unknown status", async (t) => {
+  const calls = mockTelegramApi(t, {
+    memberStatus: (userId) => userId === 42 ? null : "administrator",
+  });
+  const DB = createFakeReportDb();
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback("report_ban|-100|55|42"));
+
+  assert.equal(DB.report.status, "open");
+  assert.equal(calls.some((call) => call.method === "banChatMember"), false);
+  assert.equal(calls.some((call) => call.method === "deleteMessage"), false);
+  assert.ok(calls.some((call) => call.method === "answerCallbackQuery"
+    && call.payload.text.includes("تعذر التحقق من صلاحيات العضو المستهدف")));
 });
 
 test("failed report deletion leaves the report open for a safe retry", async (t) => {
