@@ -583,9 +583,7 @@ test("report callback rejects source-message data that differs from the stored r
 });
 
 test("report ban refuses a target who is currently an administrator", async (t) => {
-  const calls = mockTelegramApi(t, {
-    memberStatus: (userId) => userId === 42 ? "administrator" : "administrator",
-  });
+  const calls = mockTelegramApi(t, { memberStatus: "administrator" });
   const DB = createFakeReportDb();
   await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback("report_ban|-100|55|42"));
 
