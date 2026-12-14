@@ -1053,7 +1053,18 @@ export async function handleCallback(env, callback) {
     return;
   }
 
-  const authorized = await isChatAdmin(env, reportChatId, actorId).catch(() => false);
+  let authorized;
+  try {
+    authorized = await isChatAdmin(env, reportChatId, actorId);
+  } catch (error) {
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "تعذر التحقق من صلاحياتك الآن. لم يُنفذ أي إجراء؛ حاول لاحقاً.",
+      show_alert: true,
+    });
+    console.warn("report moderator lookup failed", error);
+    return;
+  }
   if (!authorized) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "هذه العملية للمشرفين فقط.", show_alert: true });
     return;
@@ -1078,6 +1089,29 @@ export async function handleCallback(env, callback) {
   if (![chatId, messageId, userId].every(Number.isSafeInteger)) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "بيانات البلاغ غير صالحة.", show_alert: true });
     return;
+  }
+
+  if (action === "report_ban") {
+    let targetIsAdmin;
+    try {
+      targetIsAdmin = await isChatAdmin(env, chatId, userId);
+    } catch (error) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "تعذر التحقق من صلاحيات العضو المستهدف. لم يُنفذ الحظر؛ حاول لاحقاً.",
+        show_alert: true,
+      });
+      console.warn("report target admin lookup failed", error);
+      return;
+    }
+    if (targetIsAdmin) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "لا يمكن حظر مشرف المجموعة أو مؤسسها.",
+        show_alert: true,
+      });
+      return;
+    }
   }
 
   const claimed = await env.DB.prepare(
