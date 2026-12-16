@@ -83,7 +83,7 @@ export function normalizeCommandToken(token) {
 }
 export function extractMusicQuery(normalizedText, buttonCommand = null) {
   const commandText = buttonCommand || normalizedText || "";
-  return String(commandText).replace(/^(?:\/music|\/موسيقى)(?:@\w+)?\s*/i, "").trim();
+  return String(commandText).replace(/^(?:\/music|\/موسيقى|\/يوت)(?:@\w+)?\s*/i, "").trim();
 }
 
 export function normalizeMusicSearchQuery(query) {
