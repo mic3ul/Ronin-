@@ -283,7 +283,7 @@ async function fetchMusicProviderTracks(provider, query, country = null) {
 }
 
 export function parseMusicCatalogUploadCaption(caption) {
-  const match = String(caption ?? "").trim().match(/^\/catalog_add(?:@\\w+)?\\s+([\\s\\S]+)$/i);
+  const match = String(caption ?? "").trim().match(/^\/catalog_add(?:@\w+)?\s+([\s\S]+)$/i);
   if (!match) return null;
   const parts = match[1].split("|").map((part) => part.trim());
   if (parts.length !== 6) return null;
@@ -315,7 +315,7 @@ export function isMusicCatalogAdmin(env, userId) {
 
 async function handleMusicCatalogUpload(env, message) {
   const caption = String(message?.caption || message?.text || "").trim();
-  if (!/^\/catalog_add(?:@\\w+)?(?:\\s|$)/i.test(caption)) return false;
+  if (!/^\/catalog_add(?:@\w+)?(?:\s|$)/i.test(caption)) return false;
   if (message?.chat?.type !== "private") {
     await sendText(env, message.chat.id, "أرسل الملفات المرخّصة إلى البوت في الخاص فقط.");
     return true;
