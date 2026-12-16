@@ -192,3 +192,6 @@ copyrighted audio. The YouTube commands `/yt`, `/youtube`, `/يوت`,
 implement YouTube search; use the Python runtime for metadata-only YouTube
 results until a safe Worker port is added. The two runtimes are not
 feature-identical.
+
+
+Music command aliases: `/music`, `/موسيقى`, and `/يوت` (also `يوت`). YouTube remains available through `/yt` and `/youtube`.
