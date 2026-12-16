@@ -85,13 +85,14 @@ test("music search uses dedicated aliases and does not shadow YouTube commands",
   assert.equal(isMusicSearchCommand("/music"), true);
   assert.equal(isMusicSearchCommand("/موسيقى"), true);
   assert.equal(isMusicSearchCommand("/yt"), false);
-  assert.equal(isMusicSearchCommand("/يوت"), false);
+  assert.equal(isMusicSearchCommand("/يوت"), true);
   assert.equal(extractMusicQuery("/music Song title"), "Song title");
   assert.equal(extractMusicQuery("/موسيقى أغنية عربية"), "أغنية عربية");
   assert.equal(extractMusicQuery("/music@RoninBot Radiohead"), "Radiohead");
   assert.equal(extractMusicQuery("/موسيقى", "/موسيقى"), "");
+  assert.equal(extractMusicQuery("/يوت", "/يوت"), "");
   assert.equal(extractMusicQuery("/yt Drake"), "/yt Drake");
-  assert.equal(extractMusicQuery("/يوت أغنية عربية"), "/يوت أغنية عربية");
+  assert.equal(extractMusicQuery("/يوت أغنية عربية"), "أغنية عربية");
 });
 
 test("moderation failure messages escape HTML and use a real line break", () => {
