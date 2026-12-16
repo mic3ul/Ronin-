@@ -195,6 +195,10 @@ export function normalizeMusicTracks(data, provider) {
       title: String(provider === "apple" ? track.trackName || "مقطع موسيقي" : track.title || "مقطع موسيقي"),
       artist: String(provider === "apple" ? track.artistName || "" : track.artist?.name || ""),
       preview: isHttpsMusicUrl(previewUrl) ? String(previewUrl) : null,
+      duration: (() => {
+        const raw = provider === "apple" ? Number(track?.trackTimeMillis) / 1000 : Number(track?.duration);
+        return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+      })(),
       page: String(page),
     }];
   });
@@ -213,6 +217,13 @@ export function mergeMusicTracks(...groups) {
   return Array.from(unique.values()).slice(0, 6);
 }
 
+export function formatMusicDuration(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const total = Math.round(value);
+  return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+}
+
 export function buildMusicKeyboardRows(tracks, provider = null) {
   if (!Array.isArray(tracks)) return [];
   return tracks.slice(0, 6).flatMap((track) => {
@@ -223,7 +234,9 @@ export function buildMusicKeyboardRows(tracks, provider = null) {
     const title = String(track.title || "مقطع موسيقي");
     const artist = String(track.artist || "");
     const source = trackProvider === "apple" ? " " : "🎧 ";
-    return [{ text: (source + title + (artist ? " — " + artist : "")).slice(0, 60), callback_data: prefix + id }];
+    const duration = formatMusicDuration(track.duration);
+    const timing = duration ? " (" + duration + ")" : "";
+    return [{ text: (source + title + (artist ? " — " + artist : "") + timing).slice(0, 60), callback_data: prefix + id }];
   }).map((button) => [button]);
 }
 
@@ -231,10 +244,12 @@ function musicProviderName(provider) {
   return provider === "apple" ? "Apple Music" : "Deezer";
 }
 
-async function sendMusicLink(env, chatId, title, performer, page, provider) {
+async function sendMusicLink(env, chatId, title, performer, page, provider, duration = null) {
   const source = musicProviderName(provider);
+  const fullDuration = formatMusicDuration(duration);
   await sendText(env, chatId,
     "🎵 <b>" + escapeHtml(title || "مقطع موسيقي") + "</b>\n" + escapeHtml(performer || "") +
+    (fullDuration ? "\nمدة الأغنية الكاملة: " + fullDuration : "") +
     "\nلا تتوفر معاينة صوتية لهذا المقطع. للاستماع إلى الأغنية كاملة افتحها عبر " + source + ".",
     { reply_markup: { inline_keyboard: [[{ text: "🎧 افتح الأغنية في " + source, url: page }]] } });
 }
@@ -280,16 +295,17 @@ async function searchMusic(env, chatId, query) {
 
   const previewCount = tracks.filter((track) => track.preview).length;
   const note = previewCount
-    ? "اختر نتيجة لفتح معاينة قصيرة إن وفرها المصدر؛ رابط الأغنية في الخدمة الرسمية سيظهر مع المقطع."
-    : "هذه النتائج لا توفر معاينات صوتية حالياً؛ ستجد رابط فتح الأغنية في الخدمة الرسمية.";
+    ? "المدة بجانب الاسم هي مدة الأغنية الكاملة؛ المعاينة الصوتية أقصر ويحدد طولها المصدر. رابط الاستماع الكامل سيظهر بعد الاختيار."
+    : "المدة بجانب الاسم هي مدة الأغنية الكاملة؛ لا تتوفر معاينات صوتية لهذه النتائج، لكن رابط الخدمة الرسمية سيظهر بعد الاختيار.";
   await sendText(env, chatId,
     "🎵 <b>نتائج البحث عن:</b> " + escapeHtml(clean) +
     "\nوجدت " + tracks.length + " خيارات من Apple Music وDeezer.\n" + note,
     { reply_markup: { inline_keyboard: buildMusicKeyboardRows(tracks) } });
 }
 
-async function sendMusicAudio(env, chatId, preview, title, performer, page, provider) {
+async function sendMusicAudio(env, chatId, preview, title, performer, page, provider, duration = null) {
   const source = musicProviderName(provider);
+  const fullDuration = formatMusicDuration(duration);
   const fullTrackButton = { text: "🎧 افتح الأغنية كاملة في " + source, url: page };
   try {
     await telegram(env, "sendAudio", {
@@ -299,7 +315,8 @@ async function sendMusicAudio(env, chatId, preview, title, performer, page, prov
       performer: String(performer || "").slice(0, 64),
       caption: "🎵 <b>" + escapeHtml(title || "مقطع موسيقي") + "</b>\n" +
         escapeHtml(performer || "") +
-        "\nهذه معاينة قصيرة يوفرها المصدر؛ للاستماع الكامل افتح الرابط الرسمي أدناه.",
+        (fullDuration ? "\nمدة الأغنية الكاملة: " + fullDuration : "") +
+        "\nالملف المرسل معاينة قصيرة يوفرها المصدر؛ للاستماع الكامل افتح الرابط الرسمي أدناه.",
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [[fullTrackButton]] },
     });
@@ -331,9 +348,9 @@ async function sendMusicPreview(env, callback, trackId) {
     text: track.previewUrl ? "🎵 جارٍ تجهيز المعاينة القصيرة." : "لا تتوفر معاينة؛ أرسلنا رابط الأغنية الكاملة.",
   });
   if (isHttpsMusicUrl(track.previewUrl)) {
-    await sendMusicAudio(env, callback.message.chat.id, track.previewUrl, track.trackName, track.artistName, track.trackViewUrl, "apple");
+    await sendMusicAudio(env, callback.message.chat.id, track.previewUrl, track.trackName, track.artistName, track.trackViewUrl, "apple", Number(track.trackTimeMillis) / 1000);
   } else {
-    await sendMusicLink(env, callback.message.chat.id, track.trackName, track.artistName, track.trackViewUrl, "apple");
+    await sendMusicLink(env, callback.message.chat.id, track.trackName, track.artistName, track.trackViewUrl, "apple", Number(track.trackTimeMillis) / 1000);
   }
 }
 async function sendText(env, chatId, text, extra = {}) {
@@ -642,9 +659,9 @@ async function handleNewCallback(env, callback) {
         text: track.preview ? "🎵 جارٍ تجهيز المعاينة القصيرة." : "لا تتوفر معاينة؛ أرسلنا رابط الأغنية الكاملة.",
       });
       if (isHttpsMusicUrl(track.preview)) {
-        await sendMusicAudio(env, callback.message.chat.id, track.preview, track.title, track.artist?.name, track.link, "deezer");
+        await sendMusicAudio(env, callback.message.chat.id, track.preview, track.title, track.artist?.name, track.link, "deezer", track.duration);
       } else {
-        await sendMusicLink(env, callback.message.chat.id, track.title, track.artist?.name, track.link, "deezer");
+        await sendMusicLink(env, callback.message.chat.id, track.title, track.artist?.name, track.link, "deezer", track.duration);
       }
     } catch (error) {
       console.error("Deezer track lookup failed", error);
