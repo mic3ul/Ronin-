@@ -97,7 +97,7 @@ export function normalizeMusicSearchQuery(query) {
 }
 
 export function isMusicSearchCommand(command) {
-  return command === "/music" || command === "/موسيقى";
+  return command === "/music" || command === "/موسيقى" || command === "/يوت";
 }
 function isMedia(message) { return ["photo", "video", "document", "audio", "voice", "video_note", "animation", "sticker"].some((key) => Boolean(message[key])); }
 function containsLink(message, text) {
@@ -923,7 +923,7 @@ async function handleCommands(env, message, member) {
     return true;
   }
   const aliases = {
-    "music":"/music", "موسيقى":"/موسيقى",
+    "music":"/music", "موسيقى":"/موسيقى", "يوت":"/يوت",
     "همسة":"/همسة", "whisper":"/whisper", "العاب":"/العاب", "ألعاب":"/العاب", "games":"/games",
     "سؤال":"/سؤال", "quiz":"/quiz", "سيارات":"/سيارات", "cars":"/cars",
     "صراحة":"/صراحة", "truth":"/truth", "هذا_ام_ذاك":"/هذا_ام_ذاك", "wyr":"/wyr",
