@@ -199,7 +199,7 @@ test("Apple music results use normalized fields and valid callback identifiers",
     page: "https://music.apple.com/song/123456",
   }]);
   assert.deepEqual(buildMusicKeyboardRows(tracks, "apple"), [[{
-    text: "Song title — Artist name",
+    text: " Song title — Artist name",
     callback_data: "music:123456",
   }]]);
 });
@@ -214,7 +214,7 @@ test("Deezer music results use normalized fields and Deezer callback identifiers
   }] }, "deezer");
 
   assert.deepEqual(buildMusicKeyboardRows(tracks, "deezer"), [[{
-    text: "Another song — Another artist",
+    text: "🎧 Another song — Another artist",
     callback_data: "deezer:789",
   }]]);
 });
