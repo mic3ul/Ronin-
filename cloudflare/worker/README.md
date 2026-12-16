@@ -176,9 +176,16 @@ The Python/aiogram runtime implements the metadata-only YouTube search in
 direct YouTube links. It does not download or re-host YouTube media.
 
 The Cloudflare Worker does **not** currently port that YouTube handler.
-In this Worker, `/music <query>` and `/موسيقى <query>` route to Apple
-Music search with a Deezer fallback and may send provider preview clips. The
-YouTube commands `/yt`, `/youtube`, `/يوت`, `/يوتيوب`, and `/بحث` are
-not mapped to music. This Worker does not yet implement YouTube search; use
-the Python runtime for metadata-only YouTube results until a safe Worker port
-is added. The two runtimes are not feature-identical.
+In this Worker, `/music <query>` and `/موسيقى <query>` search Apple
+Music and Deezer in parallel, combine and deduplicate their results, and show
+up to six options. If one provider is unavailable, results from the other can
+still be returned. Some tracks have no preview; those remain selectable and
+open their official provider page. When a preview exists, Telegram receives
+only the short preview supplied by the provider (often about 30 seconds), with
+a separate link to open the complete track in Apple Music or Deezer. Ronin
+does not bypass provider preview limits, download full tracks, or re-host
+copyrighted audio. The YouTube commands `/yt`, `/youtube`, `/يوت`,
+`/يوتيوب`, and `/بحث` are not mapped to music. This Worker does not yet
+implement YouTube search; use the Python runtime for metadata-only YouTube
+results until a safe Worker port is added. The two runtimes are not
+feature-identical.
