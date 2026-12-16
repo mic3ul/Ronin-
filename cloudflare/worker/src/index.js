@@ -327,7 +327,7 @@ async function handleMusicCatalogUpload(env, message) {
   const audio = message.audio;
   if (!audio?.file_id) {
     await sendText(env, message.chat.id,
-      "أرفق ملفاً صوتياً كـ Audio واكتب في وصفه:\\n" +
+      "أرفق ملفاً صوتياً كـ Audio واكتب في وصفه:\n" +
       "<code>/catalog_add العنوان | الفنان | رابط المصدر | نوع الترخيص | رابط إثبات الترخيص | CONFIRM RIGHTS</code>");
     return true;
   }
@@ -348,7 +348,7 @@ async function handleMusicCatalogUpload(env, message) {
   ).bind(metadata.title, metadata.artist, audio.file_id, metadata.sourceUrl,
     metadata.licenseLabel, metadata.licenseUrl, message.from.id).run();
   await sendText(env, message.chat.id,
-    "✅ أُضيف الملف الكامل إلى كتالوج Ronin. سيظهر عند البحث عن العنوان.\\n" +
+    "✅ أُضيف الملف الكامل إلى كتالوج Ronin. سيظهر عند البحث عن العنوان.\n" +
     "<b>تذكير:</b> تأكد أن الترخيص أو إذن صاحب الحقوق يسمح بإعادة إرسال الملف عبر Telegram.");
   return true;
 }
@@ -359,10 +359,10 @@ async function sendMusicCatalogTrack(env, chatId, track) {
     audio: track.telegram_file_id,
     title: String(track.title || "مقطع موسيقي").slice(0, 64),
     performer: String(track.artist || "").slice(0, 64),
-    caption: "🎵 <b>" + escapeHtml(track.title || "مقطع موسيقي") + "</b>\\n" +
+    caption: "🎵 <b>" + escapeHtml(track.title || "مقطع موسيقي") + "</b>\n" +
       escapeHtml(track.artist || "") +
-      "\\nالترخيص: " + escapeHtml(track.license_label || "وفق بيانات صاحب الملف") +
-      "\\n<code>Done : @RoninBot</code>",
+      "\nالترخيص: " + escapeHtml(track.license_label || "وفق بيانات صاحب الملف") +
+      "\n<code>Done : @RoninBot</code>",
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [[
       { text: "صفحة المصدر", url: track.source_url },
