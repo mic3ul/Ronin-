@@ -1305,4 +1305,5 @@ test("music metadata distinguishes full track duration from the short preview", 
   assert.equal(formatMusicDuration(225), "3:45");
   assert.equal(formatMusicDuration(30), "0:30");
   assert.equal(formatMusicDuration(null), null);
+  assert.match(buildMusicKeyboardRows(apple)[0][0].text, /3:45/);
 });
