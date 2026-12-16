@@ -77,8 +77,8 @@ test("command normalization strips Telegram bot mentions without losing command 
 
 test("music search normalizes a title-only query without requiring an artist", () => {
   assert.equal(normalizeMusicSearchQuery("  Thunder  "), "Thunder");
-  assert.equal(normalizeMusicSearchQuery("  Thunder\\u200B   "), "Thunder");
-  assert.equal(normalizeMusicSearchQuery("  Army\\u00A0Dreamers  "), "Army Dreamers");
+  assert.equal(normalizeMusicSearchQuery("  Thunder\u200B   "), "Thunder");
+  assert.equal(normalizeMusicSearchQuery("  Army\u00A0Dreamers  "), "Army Dreamers");
 });
 
 test("music search uses dedicated aliases and does not shadow YouTube commands", () => {
