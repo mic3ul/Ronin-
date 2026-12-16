@@ -86,6 +86,16 @@ export function extractMusicQuery(normalizedText, buttonCommand = null) {
   return String(commandText).replace(/^(?:\/music|\/موسيقى)(?:@\w+)?\s*/i, "").trim();
 }
 
+export function normalizeMusicSearchQuery(query) {
+  return String(query ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .replace(/[\u00A0\u2007\u202F]/g, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, 100);
+}
+
 export function isMusicSearchCommand(command) {
   return command === "/music" || command === "/موسيقى";
 }
@@ -159,91 +169,222 @@ async function sendCategoryHome(env, chatId) {
     ] }
   });
 }
+function isHttpsMusicUrl(value) {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function isMusicPageUrl(value, provider) {
+  try {
+    const url = new URL(String(value));
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (provider === "apple") return host === "apple.com" || host.endsWith(".apple.com");
+    if (provider === "deezer") return host === "deezer.com" || host.endsWith(".deezer.com");
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeMusicTracks(data, provider) {
   const entries = provider === "apple" ? data?.results : provider === "deezer" ? data?.data : null;
-  if (!Array.isArray(entries)) return [];
+  if (!Array.isArray(entries) || !["apple", "deezer"].includes(provider)) return [];
   return entries.flatMap((track) => {
     const id = String(provider === "apple" ? track?.trackId ?? "" : track?.id ?? "");
-    const preview = provider === "apple" ? track?.previewUrl : track?.preview;
+    const previewUrl = provider === "apple" ? track?.previewUrl : track?.preview;
     const page = provider === "apple" ? track?.trackViewUrl : track?.link;
-    if (!/^\d{1,15}$/.test(id) || !preview || !page) return [];
+    if (!/^\d{1,15}$/.test(id) || !isMusicPageUrl(page, provider)) return [];
     return [{
       id,
+      provider,
       title: String(provider === "apple" ? track.trackName || "مقطع موسيقي" : track.title || "مقطع موسيقي"),
       artist: String(provider === "apple" ? track.artistName || "" : track.artist?.name || ""),
-      preview: String(preview),
+      preview: isHttpsMusicUrl(previewUrl) ? String(previewUrl) : null,
+      duration: (() => {
+        const raw = provider === "apple" ? Number(track?.trackTimeMillis) / 1000 : Number(track?.duration);
+        return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+      })(),
       page: String(page),
     }];
   });
 }
 
-export function buildMusicKeyboardRows(tracks, provider) {
-  const prefix = provider === "apple" ? "music:" : provider === "deezer" ? "deezer:" : null;
-  if (!prefix || !Array.isArray(tracks)) return [];
+export function mergeMusicTracks(...groups) {
+  const unique = new Map();
+  for (const track of groups.flat()) {
+    if (!track || !["apple", "deezer"].includes(track.provider)) continue;
+    const title = String(track.title || "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const artist = String(track.artist || "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const key = title && artist ? title + "|" + artist : track.provider + ":" + track.id;
+    const existing = unique.get(key);
+    if (!existing || (!existing.preview && track.preview)) unique.set(key, track);
+  }
+  return Array.from(unique.values()).slice(0, 6);
+}
+
+export function formatMusicDuration(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const total = Math.round(value);
+  return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+}
+
+export function buildMusicKeyboardRows(tracks, provider = null) {
+  if (!Array.isArray(tracks)) return [];
   return tracks.slice(0, 6).flatMap((track) => {
+    const trackProvider = track?.provider || provider;
+    const prefix = trackProvider === "apple" ? "music:" : trackProvider === "deezer" ? "deezer:" : null;
     const id = String(track?.id ?? "");
-    if (!/^\d{1,15}$/.test(id)) return [];
+    if (!prefix || !/^\d{1,15}$/.test(id)) return [];
     const title = String(track.title || "مقطع موسيقي");
     const artist = String(track.artist || "");
-    return [{ text: (title + (artist ? " — " + artist : "")).slice(0, 60), callback_data: prefix + id }];
+    const source = trackProvider === "apple" ? " " : "🎧 ";
+    const duration = formatMusicDuration(track.duration);
+    const timing = duration ? duration + " · " : "";
+    return [{ text: (source + timing + title + (artist ? " — " + artist : "")).slice(0, 60), callback_data: prefix + id }];
   }).map((button) => [button]);
 }
 
-async function searchMusic(env, chatId, query) {
-  const clean = String(query || "").trim().slice(0, 100);
-  if (!clean) { await sendText(env, chatId, "اكتب اسم الأغنية بعد «يوت». مثال: يوت Naruto Blue Bird"); return; }
-  let tracks = [], provider = "apple", failures = [];
-  try {
-    const response = await fetch("https://itunes.apple.com/search?term=" + encodeURIComponent(clean) + "&entity=song&limit=6&country=US", { headers: { "accept": "application/json" }, signal: AbortSignal.timeout(9000) });
-    if (!response.ok) throw new Error("Apple HTTP " + response.status);
-    const data = await response.json();
-    tracks = normalizeMusicTracks(data, "apple");
-  } catch (error) { failures.push("Apple: " + String(error?.message || error)); }
-  if (!tracks.length) {
-    provider = "deezer";
-    try {
-      const response = await fetch("https://api.deezer.com/search?q=" + encodeURIComponent(clean) + "&limit=6", { headers: { "accept": "application/json" }, signal: AbortSignal.timeout(9000) });
-      if (!response.ok) throw new Error("Deezer HTTP " + response.status);
-      const data = await response.json();
-      tracks = normalizeMusicTracks(data, "deezer");
-    } catch (error) { failures.push("Deezer: " + String(error?.message || error)); }
-  }
-  if (!tracks.length && failures.length) throw new Error(failures.join(" | "));
-  if (!tracks.length) { await sendText(env, chatId, "ما لقيت معاينة موسيقية متاحة لهذا البحث. جرّب اسم الأغنية أو الفنان بالإنجليزية."); return; }
-  const rows = buildMusicKeyboardRows(tracks, provider);
-  await sendText(env, chatId, "🎵 <b>نتائج البحث عن:</b> " + escapeHtml(clean) + "\nاختر مقطعاً لفتح معاينة قصيرة:", { reply_markup: { inline_keyboard: rows } });
+function musicProviderName(provider) {
+  return provider === "apple" ? "Apple Music" : "Deezer";
 }
-async function sendMusicAudio(env, chatId, preview, title, performer, page, provider) {
+
+async function sendMusicLink(env, chatId, title, performer, page, provider, duration = null) {
+  const source = musicProviderName(provider);
+  const fullDuration = formatMusicDuration(duration);
+  await sendText(env, chatId,
+    "🎵 <b>" + escapeHtml(title || "مقطع موسيقي") + "</b>\n" + escapeHtml(performer || "") +
+    (fullDuration ? "\nمدة الأغنية الكاملة: " + fullDuration : "") +
+    "\nلا تتوفر معاينة صوتية لهذا المقطع. للاستماع إلى الأغنية كاملة افتحها عبر " + source + ".",
+    { reply_markup: { inline_keyboard: [[{ text: "🎧 افتح الأغنية في " + source, url: page }]] } });
+}
+
+async function fetchMusicProviderTracks(provider, query, country = null) {
+  const encoded = encodeURIComponent(query);
+  const url = provider === "apple"
+    ? "https://itunes.apple.com/search?term=" + encoded + "&entity=song&limit=20" +
+      (country ? "&country=" + encodeURIComponent(country) : "")
+    : "https://api.deezer.com/search?q=" + encoded + "&limit=20";
+  const response = await fetch(url, {
+    headers: { "accept": "application/json" },
+    signal: AbortSignal.timeout(11000),
+  });
+  if (!response.ok) throw new Error(provider + " HTTP " + response.status);
+  const data = await response.json();
+  if (provider === "deezer" && data?.error) {
+    throw new Error("Deezer API " + String(data.error.message || "returned an error"));
+  }
+  return normalizeMusicTracks(data, provider);
+}
+
+async function searchMusic(env, chatId, query) {
+  const clean = normalizeMusicSearchQuery(query);
+  if (!clean) {
+    await sendText(env, chatId, "اكتب اسم الأغنية بعد «/موسيقى». مثال: /موسيقى Thunder");
+    return;
+  }
+
+  // The title is a complete search query by itself; an artist name is optional.
+  const primary = await Promise.allSettled([
+    fetchMusicProviderTracks("apple", clean, "US"),
+    fetchMusicProviderTracks("deezer", clean),
+  ]);
+  const attempts = [...primary];
+  let tracks = mergeMusicTracks(...primary
+    .filter((result) => result.status === "fulfilled")
+    .map((result) => result.value));
+
+  // Storefront availability can differ. Retry the exact same title in other
+  // Apple storefronts only when the first pass produced no usable tracks.
+  if (!tracks.length) {
+    const fallback = await Promise.allSettled([
+      fetchMusicProviderTracks("apple", clean, "GB"),
+      fetchMusicProviderTracks("apple", clean, "CA"),
+    ]);
+    attempts.push(...fallback);
+    tracks = mergeMusicTracks(...attempts
+      .filter((result) => result.status === "fulfilled")
+      .map((result) => result.value));
+  }
+
+  const failedAttempts = attempts.filter((result) => result.status === "rejected");
+  for (const failure of failedAttempts) console.warn("Music provider search failed", failure.reason);
+
+  const successfulAttempts = attempts.length - failedAttempts.length;
+  if (!tracks.length && successfulAttempts === 0) {
+    throw new Error("All music search attempts failed");
+  }
+  if (!tracks.length) {
+    await sendText(env, chatId,
+      "لم أعثر على الأغنية بهذا العنوان في مصادر البحث المتاحة. لا تحتاج إلى كتابة اسم الفنان؛ تأكد فقط من تهجئة العنوان أو جرّب لاحقاً." +
+      (failedAttempts.length ? "\nبعض مصادر البحث غير متاحة مؤقتاً." : ""));
+    return;
+  }
+
+  const previewCount = tracks.filter((track) => track.preview).length;
+  const note = previewCount
+    ? "المدة بجانب الاسم هي مدة الأغنية الكاملة؛ المعاينة الصوتية أقصر ويحدد طولها المصدر. رابط الاستماع الكامل سيظهر بعد الاختيار."
+    : "المدة بجانب الاسم هي مدة الأغنية الكاملة؛ لا تتوفر معاينات صوتية لهذه النتائج، لكن رابط الخدمة الرسمية سيظهر بعد الاختيار.";
+  await sendText(env, chatId,
+    "🎵 <b>نتائج البحث عن:</b> " + escapeHtml(clean) +
+    "\nوجدت " + tracks.length + " خيارات من Apple Music وDeezer.\n" + note,
+    { reply_markup: { inline_keyboard: buildMusicKeyboardRows(tracks) } });
+}
+
+async function sendMusicAudio(env, chatId, preview, title, performer, page, provider, duration = null) {
+  const source = musicProviderName(provider);
+  const fullDuration = formatMusicDuration(duration);
+  const fullTrackButton = { text: "🎧 افتح الأغنية كاملة في " + source, url: page };
   try {
     await telegram(env, "sendAudio", {
-      chat_id: chatId, audio: preview, title: String(title || "مقطع موسيقي").slice(0, 64),
+      chat_id: chatId,
+      audio: preview,
+      title: String(title || "مقطع موسيقي").slice(0, 64),
       performer: String(performer || "").slice(0, 64),
       caption: "🎵 <b>" + escapeHtml(title || "مقطع موسيقي") + "</b>\n" +
-        escapeHtml(performer || "") + "\n<code>Done : @RoninBot</code>",
-      parse_mode: "HTML"
+        escapeHtml(performer || "") +
+        (fullDuration ? "\nمدة الأغنية الكاملة: " + fullDuration : "") +
+        "\nالملف المرسل معاينة قصيرة يوفرها المصدر؛ للاستماع الكامل افتح الرابط الرسمي أدناه.",
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[fullTrackButton]] },
     });
   } catch (error) {
     console.warn("Telegram could not fetch music preview; sending links instead", error);
     await sendText(env, chatId,
       "🎵 <b>" + escapeHtml(title || "مقطع موسيقي") + "</b>\n" + escapeHtml(performer || "") +
-      "\nتعذر تشغيل الملف مباشرة؛ يمكنك فتح المعاينة من المصدر.",
+      "\nتعذر تشغيل المعاينة داخل Telegram؛ يمكنك فتح الأغنية من المصدر الرسمي.",
       { reply_markup: { inline_keyboard: [[
         { text: "▶️ استمع للمعاينة", url: preview },
-        { text: provider === "apple" ? " Apple Music" : "فتح Deezer", url: page }
+        fullTrackButton,
       ]] } });
   }
 }
+
 async function sendMusicPreview(env, callback, trackId) {
-  const response = await fetch("https://itunes.apple.com/lookup?id=" + encodeURIComponent(trackId) + "&country=US");
+  const response = await fetch("https://itunes.apple.com/lookup?id=" + encodeURIComponent(trackId));
   if (!response.ok) throw new Error("Music lookup unavailable");
   const data = await response.json();
-  const track = (data.results || []).find(item => item.trackId === Number(trackId) && item.previewUrl && item.trackViewUrl);
+  const track = (data.results || []).find((item) =>
+    item.trackId === Number(trackId) && isMusicPageUrl(item.trackViewUrl, "apple")
+  );
   if (!track) {
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "المعاينة غير متاحة لهذا المقطع.", show_alert: true });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "رابط هذا المقطع غير متاح حالياً.", show_alert: true });
     return;
   }
-  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "🎵 جارٍ تجهيز المشغل." });
-  await sendMusicAudio(env, callback.message.chat.id, track.previewUrl, track.trackName, track.artistName, track.trackViewUrl, "apple");
+  await telegram(env, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+    text: track.previewUrl ? "🎵 جارٍ تجهيز المعاينة القصيرة." : "لا تتوفر معاينة؛ أرسلنا رابط الأغنية الكاملة.",
+  });
+  if (isHttpsMusicUrl(track.previewUrl)) {
+    await sendMusicAudio(env, callback.message.chat.id, track.previewUrl, track.trackName, track.artistName, track.trackViewUrl, "apple", Number(track.trackTimeMillis) / 1000);
+  } else {
+    await sendMusicLink(env, callback.message.chat.id, track.trackName, track.artistName, track.trackViewUrl, "apple", Number(track.trackTimeMillis) / 1000);
+  }
 }
 async function sendText(env, chatId, text, extra = {}) {
   return telegram(env, "sendMessage", Object.assign({ chat_id: chatId, text, parse_mode: "HTML" }, extra));
@@ -533,16 +674,32 @@ async function handleNewCallback(env, callback) {
     return true;
   }
   if (data.startsWith("deezer:")) {
-    const id=data.slice(7);
-    if(!/^\d{1,15}$/.test(id)){await telegram(env,"answerCallbackQuery",{callback_query_id:callback.id,text:"اختيار غير صالح.",show_alert:true});return true;}
+    const id = data.slice(7);
+    if (!/^\d{1,15}$/.test(id)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "اختيار غير صالح.", show_alert: true });
+      return true;
+    }
     try {
-      const response=await fetch("https://api.deezer.com/track/"+encodeURIComponent(id));
-      if(!response.ok) throw new Error("Deezer lookup HTTP "+response.status);
-      const track=await response.json();
-      if(!track.preview||!track.link) throw new Error("Preview unavailable");
-      await telegram(env,"answerCallbackQuery",{callback_query_id:callback.id,text:"🎵 جارٍ تجهيز المشغل."});
-      await sendMusicAudio(env,callback.message.chat.id,track.preview,track.title,track.artist?.name,track.link,"deezer");
-    } catch(error){console.error("Deezer preview failed",error);await telegram(env,"answerCallbackQuery",{callback_query_id:callback.id,text:"تعذر جلب المعاينة.",show_alert:true});}
+      const response = await fetch("https://api.deezer.com/track/" + encodeURIComponent(id), {
+        headers: { "accept": "application/json" },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!response.ok) throw new Error("Deezer lookup HTTP " + response.status);
+      const track = await response.json();
+      if (!track.link || !isMusicPageUrl(track.link, "deezer")) throw new Error("Track link unavailable");
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: track.preview ? "🎵 جارٍ تجهيز المعاينة القصيرة." : "لا تتوفر معاينة؛ أرسلنا رابط الأغنية الكاملة.",
+      });
+      if (isHttpsMusicUrl(track.preview)) {
+        await sendMusicAudio(env, callback.message.chat.id, track.preview, track.title, track.artist?.name, track.link, "deezer", track.duration);
+      } else {
+        await sendMusicLink(env, callback.message.chat.id, track.title, track.artist?.name, track.link, "deezer", track.duration);
+      }
+    } catch (error) {
+      console.error("Deezer track lookup failed", error);
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "تعذر فتح المقطع من Deezer حالياً.", show_alert: true });
+    }
     return true;
   }
   if (data.startsWith("music:")) {

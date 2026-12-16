@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, normalizeMusicSearchQuery, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -73,6 +73,12 @@ test("command normalization strips Telegram bot mentions without losing command 
   assert.equal(normalizeCommandToken("!mute@RoninBot"), "!mute");
   assert.equal(normalizeCommandToken("/مساعدة@RoninBot"), "/مساعدة");
   assert.equal(normalizeCommandToken("/help"), "/help");
+});
+
+test("music search normalizes a title-only query without requiring an artist", () => {
+  assert.equal(normalizeMusicSearchQuery("  Thunder  "), "Thunder");
+  assert.equal(normalizeMusicSearchQuery("  Thunder\u200B   "), "Thunder");
+  assert.equal(normalizeMusicSearchQuery("  Army\u00A0Dreamers  "), "Army Dreamers");
 });
 
 test("music search uses dedicated aliases and does not shadow YouTube commands", () => {
@@ -191,13 +197,15 @@ test("Apple music results use normalized fields and valid callback identifiers",
 
   assert.deepEqual(tracks, [{
     id: "123456",
+    provider: "apple",
     title: "Song title",
     artist: "Artist name",
     preview: "https://audio.example/preview",
+    duration: null,
     page: "https://music.apple.com/song/123456",
   }]);
   assert.deepEqual(buildMusicKeyboardRows(tracks, "apple"), [[{
-    text: "Song title — Artist name",
+    text: " Song title — Artist name",
     callback_data: "music:123456",
   }]]);
 });
@@ -212,7 +220,7 @@ test("Deezer music results use normalized fields and Deezer callback identifiers
   }] }, "deezer");
 
   assert.deepEqual(buildMusicKeyboardRows(tracks, "deezer"), [[{
-    text: "Another song — Another artist",
+    text: "🎧 Another song — Another artist",
     callback_data: "deezer:789",
   }]]);
 });
@@ -1057,4 +1065,308 @@ test("a delivered whisper stays locked when D1 cannot commit its opened state", 
   await handleCallback(env, whisperOpenCallback());
   assert.equal(deliveries().length, 1);
   assert.equal(DB.whisper.status, "opening");
+});
+
+
+test("music normalization keeps tracks without previews and rejects untrusted provider pages", () => {
+  const apple = normalizeMusicTracks({ results: [
+    { trackId: 321, trackName: "Full track", artistName: "Artist", trackViewUrl: "https://music.apple.com/song/321" },
+    { trackId: 322, trackName: "Unsafe", artistName: "Artist", trackViewUrl: "https://evil.example/song/322" },
+  ] }, "apple");
+  assert.equal(apple.length, 1);
+  assert.equal(apple[0].preview, null);
+  assert.equal(apple[0].provider, "apple");
+});
+
+test("music results merge Apple and Deezer, deduplicate tracks, and keep up to six options", () => {
+  const apple = normalizeMusicTracks({ results: [
+    { trackId: 101, trackName: "Song One", artistName: "Artist A", previewUrl: "https://audio.example/one", trackViewUrl: "https://music.apple.com/song/101" },
+    { trackId: 102, trackName: "Song Two", artistName: "Artist B", trackViewUrl: "https://music.apple.com/song/102" },
+    { trackId: 103, trackName: "Song Three", artistName: "Artist C", previewUrl: "https://audio.example/three", trackViewUrl: "https://music.apple.com/song/103" },
+  ] }, "apple");
+  const deezer = normalizeMusicTracks({ data: [
+    { id: 201, title: "Song One", artist: { name: "Artist A" }, preview: "https://audio.example/duplicate", link: "https://www.deezer.com/track/201" },
+    { id: 202, title: "Song Four", artist: { name: "Artist D" }, preview: "https://audio.example/four", link: "https://www.deezer.com/track/202" },
+    { id: 203, title: "Song Five", artist: { name: "Artist E" }, preview: "https://audio.example/five", link: "https://www.deezer.com/track/203" },
+    { id: 204, title: "Song Six", artist: { name: "Artist F" }, preview: "https://audio.example/six", link: "https://www.deezer.com/track/204" },
+    { id: 205, title: "Song Seven", artist: { name: "Artist G" }, preview: "https://audio.example/seven", link: "https://www.deezer.com/track/205" },
+  ] }, "deezer");
+
+  const merged = mergeMusicTracks(apple, deezer);
+  assert.equal(merged.length, 6);
+  assert.equal(merged.filter((track) => track.title === "Song One").length, 1);
+  assert.deepEqual(buildMusicKeyboardRows(merged).map((row) => row[0].callback_data), [
+    "music:101", "music:102", "music:103", "deezer:202", "deezer:203", "deezer:204",
+  ]);
+});
+
+function createMusicSearchDb() {
+  return {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM allowed_groups WHERE chat_id=? AND active=1")) return { chat_id: -100123 };
+          if (sql.includes("FROM members WHERE user_id = ?")) {
+            return { user_id: 77, message_count: 1, reputation_points: 1, spam_violations: 0, profanity_violations: 0 };
+          }
+          if (sql.includes("FROM group_members WHERE chat_id = ? AND user_id = ?")) {
+            return { chat_id: -100123, user_id: 77, message_count: 1, reputation_points: 1 };
+          }
+          return null;
+        },
+        async run() { return { meta: { changes: 1 } }; },
+      };
+    },
+  };
+}
+
+test("music search combines both providers when one returns only a partial result set", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith("https://itunes.apple.com/search")) {
+      calls.push("apple");
+      return new Response(JSON.stringify({ results: [
+        { trackId: 101, trackName: "Song One", artistName: "Artist A", previewUrl: "https://audio.example/one", trackViewUrl: "https://music.apple.com/song/101" },
+        { trackId: 102, trackName: "Song Two", artistName: "Artist B", trackViewUrl: "https://music.apple.com/song/102" },
+        { trackId: 103, trackName: "Song Three", artistName: "Artist C", previewUrl: "https://audio.example/three", trackViewUrl: "https://music.apple.com/song/103" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.startsWith("https://api.deezer.com/search")) {
+      calls.push("deezer");
+      return new Response(JSON.stringify({ data: [
+        { id: 202, title: "Song Four", artist: { name: "Artist D" }, preview: "https://audio.example/four", link: "https://www.deezer.com/track/202" },
+        { id: 203, title: "Song Five", artist: { name: "Artist E" }, preview: "https://audio.example/five", link: "https://www.deezer.com/track/203" },
+        { id: 204, title: "Song Six", artist: { name: "Artist F" }, preview: "https://audio.example/six", link: "https://www.deezer.com/track/204" },
+        { id: 205, title: "Song Seven", artist: { name: "Artist G" }, preview: "https://audio.example/seven", link: "https://www.deezer.com/track/205" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.startsWith("https://api.telegram.org/")) {
+      const method = target.split("/").pop();
+      calls.push(method);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 900 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music test URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb(),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 55,
+    text: "/music Radiohead",
+    entities: [],
+  });
+
+  assert.ok(calls.includes("apple"));
+  assert.ok(calls.includes("deezer"));
+  assert.ok(calls.includes("sendMessage"));
+});
+
+test("music search still returns Deezer results when Apple search is unavailable", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let sentMessage = null;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith("https://itunes.apple.com/search")) {
+      return new Response("unavailable", { status: 503 });
+    }
+    if (target.startsWith("https://api.deezer.com/search")) {
+      return new Response(JSON.stringify({ data: [
+        { id: 202, title: "Song Four", artist: { name: "Artist D" }, preview: "https://audio.example/four", link: "https://www.deezer.com/track/202" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.startsWith("https://api.telegram.org/")) {
+      const method = target.split("/").pop();
+      if (method === "sendMessage") sentMessage = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 901 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music test URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb(),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 56,
+    text: "/موسيقى أغنية عربية",
+    entities: [],
+  });
+
+  assert.ok(sentMessage);
+  assert.equal(sentMessage.reply_markup.inline_keyboard[0][0].callback_data, "deezer:202");
+});
+
+test("single-title music search retries alternate Apple storefronts without adding an artist", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  let sentMessage = null;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = new URL(String(url));
+    if (target.hostname === "itunes.apple.com" && target.pathname === "/search") {
+      const term = target.searchParams.get("term");
+      const country = target.searchParams.get("country");
+      requested.push({ term, country });
+      if (country === "US") {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      if (country === "GB") {
+        return new Response(JSON.stringify({ results: [{
+          trackId: 777,
+          trackName: "Thunder",
+          artistName: "Imagine Dragons",
+          trackTimeMillis: 224000,
+          trackViewUrl: "https://music.apple.com/song/777",
+        }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    if (target.hostname === "api.deezer.com" && target.pathname === "/search") {
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }
+    if (target.hostname === "api.telegram.org") {
+      const method = target.pathname.split("/").pop();
+      if (method === "sendMessage") sentMessage = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 902 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music test URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb(),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 57,
+    text: "/music Thunder",
+    entities: [],
+  });
+
+  assert.ok(requested.every((item) => item.term === "Thunder"));
+  assert.ok(requested.some((item) => item.country === "GB"));
+  assert.ok(sentMessage);
+  assert.equal(sentMessage.reply_markup.inline_keyboard[0][0].callback_data, "music:777");
+  assert.ok(sentMessage.text.includes("وجدت 1 خيارات"));
+});
+
+test("an Apple track without a preview still gets an official full-track link", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = target.split("/").pop();
+    if (target.startsWith("https://itunes.apple.com/lookup")) {
+      return new Response(JSON.stringify({ results: [{
+        trackId: 321,
+        trackName: "Full track",
+        artistName: "Artist",
+        trackViewUrl: "https://music.apple.com/song/321",
+      }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.startsWith("https://api.telegram.org/")) {
+      sent.push({ method, payload: JSON.parse(options.body || "{}") });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music callback URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleCallback({ TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "music-callback",
+    data: "music:321",
+    from: { id: 77 },
+    message: { chat: { id: -100123 } },
+  });
+
+  const message = sent.find((call) => call.method === "sendMessage");
+  assert.ok(message);
+  assert.equal(message.payload.reply_markup.inline_keyboard[0][0].url, "https://music.apple.com/song/321");
+  assert.ok(message.payload.text.includes("لا تتوفر معاينة"));
+});
+
+test("music preview message includes a link to the complete official track", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    const method = target.split("/").pop();
+    if (target.startsWith("https://itunes.apple.com/lookup")) {
+      return new Response(JSON.stringify({ results: [{
+        trackId: 654,
+        trackName: "Preview track",
+        artistName: "Artist",
+        previewUrl: "https://audio.example/preview",
+        trackViewUrl: "https://music.apple.com/song/654",
+      }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.startsWith("https://api.telegram.org/")) {
+      sent.push({ method, payload: JSON.parse(options.body || "{}") });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music callback URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleCallback({ TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "music-callback",
+    data: "music:654",
+    from: { id: 77 },
+    message: { chat: { id: -100123 } },
+  });
+
+  const audio = sent.find((call) => call.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "https://audio.example/preview");
+  assert.equal(audio.payload.reply_markup.inline_keyboard[0][0].url, "https://music.apple.com/song/654");
+  assert.ok(audio.payload.caption.includes("معاينة قصيرة"));
+});
+
+
+test("music metadata distinguishes full track duration from the short preview", () => {
+  const apple = normalizeMusicTracks({ results: [{
+    trackId: 654,
+    trackName: "Apple track",
+    artistName: "Artist",
+    trackTimeMillis: 225000,
+    previewUrl: "https://audio.example/preview",
+    trackViewUrl: "https://music.apple.com/song/654",
+  }] }, "apple");
+  const deezer = normalizeMusicTracks({ data: [{
+    id: 987,
+    title: "Deezer track",
+    artist: { name: "Artist" },
+    duration: 245,
+    preview: "https://audio.example/preview",
+    link: "https://www.deezer.com/track/987",
+  }] }, "deezer");
+
+  assert.equal(apple[0].duration, 225);
+  assert.equal(deezer[0].duration, 245);
+  assert.equal(formatMusicDuration(225), "3:45");
+  assert.equal(formatMusicDuration(30), "0:30");
+  assert.equal(formatMusicDuration(null), null);
+  assert.match(buildMusicKeyboardRows(apple)[0][0].text, /3:45/);
 });
