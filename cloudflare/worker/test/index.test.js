@@ -1285,7 +1285,7 @@ test("private catalog upload stores only admin-submitted full audio with a right
       return {
         values: [],
         bind(...values) { this.values = values; return this; },
-        async all() { return { results: []; }, },
+        async all() { return { results: [] }; },
         async first() { return null; },
         async run() { writes.push({ sql, values: this.values }); return { meta: { changes: 1 } }; },
       };
