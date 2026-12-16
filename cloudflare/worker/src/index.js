@@ -86,6 +86,16 @@ export function extractMusicQuery(normalizedText, buttonCommand = null) {
   return String(commandText).replace(/^(?:\/music|\/موسيقى)(?:@\w+)?\s*/i, "").trim();
 }
 
+export function normalizeMusicSearchQuery(query) {
+  return String(query ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .replace(/[\u00A0\u2007\u202F]/g, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, 100);
+}
+
 export function isMusicSearchCommand(command) {
   return command === "/music" || command === "/موسيقى";
 }
@@ -254,42 +264,65 @@ async function sendMusicLink(env, chatId, title, performer, page, provider, dura
     { reply_markup: { inline_keyboard: [[{ text: "🎧 افتح الأغنية في " + source, url: page }]] } });
 }
 
+async function fetchMusicProviderTracks(provider, query, country = null) {
+  const encoded = encodeURIComponent(query);
+  const url = provider === "apple"
+    ? "https://itunes.apple.com/search?term=" + encoded + "&entity=song&limit=20" +
+      (country ? "&country=" + encodeURIComponent(country) : "")
+    : "https://api.deezer.com/search?q=" + encoded + "&limit=20";
+  const response = await fetch(url, {
+    headers: { "accept": "application/json" },
+    signal: AbortSignal.timeout(11000),
+  });
+  if (!response.ok) throw new Error(provider + " HTTP " + response.status);
+  const data = await response.json();
+  if (provider === "deezer" && data?.error) {
+    throw new Error("Deezer API " + String(data.error.message || "returned an error"));
+  }
+  return normalizeMusicTracks(data, provider);
+}
+
 async function searchMusic(env, chatId, query) {
-  const clean = String(query || "").trim().slice(0, 100);
+  const clean = normalizeMusicSearchQuery(query);
   if (!clean) {
-    await sendText(env, chatId, "اكتب اسم الأغنية بعد «/موسيقى». مثال: /موسيقى Naruto Blue Bird");
+    await sendText(env, chatId, "اكتب اسم الأغنية بعد «/موسيقى». مثال: /موسيقى Thunder");
     return;
   }
 
-  const encoded = encodeURIComponent(clean);
-  const providers = [
-    ["apple", "https://itunes.apple.com/search?term=" + encoded + "&entity=song&limit=12"],
-    ["deezer", "https://api.deezer.com/search?q=" + encoded + "&limit=12"],
-  ];
-  const settled = await Promise.allSettled(providers.map(async ([provider, url]) => {
-    const response = await fetch(url, {
-      headers: { "accept": "application/json" },
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!response.ok) throw new Error(provider + " HTTP " + response.status);
-    return normalizeMusicTracks(await response.json(), provider);
-  }));
-  const successfulProviders = settled.filter((result) => result.status === "fulfilled").length;
-  const failedProviders = settled.filter((result) => result.status === "rejected");
-  for (const failure of failedProviders) console.warn("Music provider search failed", failure.reason);
-
-  const groups = settled
+  // The title is a complete search query by itself; an artist name is optional.
+  const primary = await Promise.allSettled([
+    fetchMusicProviderTracks("apple", clean, "US"),
+    fetchMusicProviderTracks("deezer", clean),
+  ]);
+  const attempts = [...primary];
+  let tracks = mergeMusicTracks(...primary
     .filter((result) => result.status === "fulfilled")
-    .map((result) => result.value);
-  const tracks = mergeMusicTracks(...groups);
+    .map((result) => result.value));
 
-  if (!tracks.length && successfulProviders === 0) {
-    throw new Error("All music search providers failed");
+  // Storefront availability can differ. Retry the exact same title in other
+  // Apple storefronts only when the first pass produced no usable tracks.
+  if (!tracks.length) {
+    const fallback = await Promise.allSettled([
+      fetchMusicProviderTracks("apple", clean, "GB"),
+      fetchMusicProviderTracks("apple", clean, "CA"),
+    ]);
+    attempts.push(...fallback);
+    tracks = mergeMusicTracks(...attempts
+      .filter((result) => result.status === "fulfilled")
+      .map((result) => result.value));
+  }
+
+  const failedAttempts = attempts.filter((result) => result.status === "rejected");
+  for (const failure of failedAttempts) console.warn("Music provider search failed", failure.reason);
+
+  const successfulAttempts = attempts.length - failedAttempts.length;
+  if (!tracks.length && successfulAttempts === 0) {
+    throw new Error("All music search attempts failed");
   }
   if (!tracks.length) {
     await sendText(env, chatId,
-      "لم أعثر على نتائج مناسبة لهذا البحث. جرّب اسم الأغنية أو الفنان بصياغة أخرى." +
-      (failedProviders.length ? "\nأحد مصادر البحث غير متاح مؤقتاً." : ""));
+      "لم أعثر على الأغنية بهذا العنوان في مصادر البحث المتاحة. لا تحتاج إلى كتابة اسم الفنان؛ تأكد فقط من تهجئة العنوان أو جرّب لاحقاً." +
+      (failedAttempts.length ? "\nبعض مصادر البحث غير متاحة مؤقتاً." : ""));
     return;
   }
 
