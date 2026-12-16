@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, mergeMusicTracks, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -195,6 +195,7 @@ test("Apple music results use normalized fields and valid callback identifiers",
     title: "Song title",
     artist: "Artist name",
     preview: "https://audio.example/preview",
+    duration: null,
     page: "https://music.apple.com/song/123456",
   }]);
   assert.deepEqual(buildMusicKeyboardRows(tracks, "apple"), [[{
@@ -1278,4 +1279,30 @@ test("music preview message includes a link to the complete official track", asy
   assert.equal(audio.payload.audio, "https://audio.example/preview");
   assert.equal(audio.payload.reply_markup.inline_keyboard[0][0].url, "https://music.apple.com/song/654");
   assert.ok(audio.payload.caption.includes("معاينة قصيرة"));
+});
+
+
+test("music metadata distinguishes full track duration from the short preview", () => {
+  const apple = normalizeMusicTracks({ results: [{
+    trackId: 654,
+    trackName: "Apple track",
+    artistName: "Artist",
+    trackTimeMillis: 225000,
+    previewUrl: "https://audio.example/preview",
+    trackViewUrl: "https://music.apple.com/song/654",
+  }] }, "apple");
+  const deezer = normalizeMusicTracks({ data: [{
+    id: 987,
+    title: "Deezer track",
+    artist: { name: "Artist" },
+    duration: 245,
+    preview: "https://audio.example/preview",
+    link: "https://www.deezer.com/track/987",
+  }] }, "deezer");
+
+  assert.equal(apple[0].duration, 225);
+  assert.equal(deezer[0].duration, 245);
+  assert.equal(formatMusicDuration(225), "3:45");
+  assert.equal(formatMusicDuration(30), "0:30");
+  assert.equal(formatMusicDuration(null), null);
 });
