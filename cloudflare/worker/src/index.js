@@ -235,8 +235,8 @@ export function buildMusicKeyboardRows(tracks, provider = null) {
     const artist = String(track.artist || "");
     const source = trackProvider === "apple" ? " " : "🎧 ";
     const duration = formatMusicDuration(track.duration);
-    const timing = duration ? " (" + duration + ")" : "";
-    return [{ text: (source + title + (artist ? " — " + artist : "") + timing).slice(0, 60), callback_data: prefix + id }];
+    const timing = duration ? duration + " · " : "";
+    return [{ text: (source + timing + title + (artist ? " — " + artist : "")).slice(0, 60), callback_data: prefix + id }];
   }).map((button) => [button]);
 }
 
