@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, normalizeMusicSearchQuery, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -73,6 +73,12 @@ test("command normalization strips Telegram bot mentions without losing command 
   assert.equal(normalizeCommandToken("!mute@RoninBot"), "!mute");
   assert.equal(normalizeCommandToken("/مساعدة@RoninBot"), "/مساعدة");
   assert.equal(normalizeCommandToken("/help"), "/help");
+});
+
+test("music search normalizes a title-only query without requiring an artist", () => {
+  assert.equal(normalizeMusicSearchQuery("  Thunder  "), "Thunder");
+  assert.equal(normalizeMusicSearchQuery("  Thunder\\u200B   "), "Thunder");
+  assert.equal(normalizeMusicSearchQuery("  Army\\u00A0Dreamers  "), "Army Dreamers");
 });
 
 test("music search uses dedicated aliases and does not shadow YouTube commands", () => {
@@ -1203,6 +1209,63 @@ test("music search still returns Deezer results when Apple search is unavailable
 
   assert.ok(sentMessage);
   assert.equal(sentMessage.reply_markup.inline_keyboard[0][0].callback_data, "deezer:202");
+});
+
+test("single-title music search retries alternate Apple storefronts without adding an artist", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  let sentMessage = null;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = new URL(String(url));
+    if (target.hostname === "itunes.apple.com" && target.pathname === "/search") {
+      const term = target.searchParams.get("term");
+      const country = target.searchParams.get("country");
+      requested.push({ term, country });
+      if (country === "US") {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      if (country === "GB") {
+        return new Response(JSON.stringify({ results: [{
+          trackId: 777,
+          trackName: "Thunder",
+          artistName: "Imagine Dragons",
+          trackTimeMillis: 224000,
+          trackViewUrl: "https://music.apple.com/song/777",
+        }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    if (target.hostname === "api.deezer.com" && target.pathname === "/search") {
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }
+    if (target.hostname === "api.telegram.org") {
+      const method = target.pathname.split("/").pop();
+      if (method === "sendMessage") sentMessage = JSON.parse(options.body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 902 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected music test URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb(),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 57,
+    text: "/music Thunder",
+    entities: [],
+  });
+
+  assert.ok(requested.every((item) => item.term === "Thunder"));
+  assert.ok(requested.some((item) => item.country === "GB"));
+  assert.ok(sentMessage);
+  assert.equal(sentMessage.reply_markup.inline_keyboard[0][0].callback_data, "music:777");
+  assert.ok(sentMessage.text.includes("وجدت 1 خيارات"));
 });
 
 test("an Apple track without a preview still gets an official full-track link", async (t) => {
