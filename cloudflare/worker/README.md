@@ -178,8 +178,10 @@ direct YouTube links. It does not download or re-host YouTube media.
 The Cloudflare Worker does **not** currently port that YouTube handler.
 In this Worker, `/music <query>` and `/موسيقى <query>` search Apple
 Music and Deezer in parallel, combine and deduplicate their results, and show
-up to six options. If one provider is unavailable, results from the other can
-still be returned. Some tracks have no preview; those remain selectable and
+up to six options. A title-only query is supported; the artist is optional.
+If the first pass returns no usable tracks, Apple search retries the same title
+in the GB and CA storefronts. If one provider is unavailable, results from the
+other can still be returned. Some tracks have no preview; those remain selectable and
 open their official provider page. Search buttons also show the provider's full track duration (when available),
 separately from its short preview. When a preview exists, Telegram receives
 only the short preview supplied by the provider (often about 30 seconds), with
