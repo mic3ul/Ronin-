@@ -1091,6 +1091,29 @@ export async function handleCallback(env, callback) {
     return;
   }
 
+  if (action === "report_ban") {
+    let targetIsAdmin;
+    try {
+      targetIsAdmin = await isChatAdmin(env, chatId, userId);
+    } catch (error) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "تعذر التحقق من صلاحيات العضو المستهدف. لم يُنفذ الحظر؛ حاول لاحقاً.",
+        show_alert: true,
+      });
+      console.warn("report target admin lookup failed", error);
+      return;
+    }
+    if (targetIsAdmin) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "لا يمكن حظر مشرف المجموعة أو مؤسسها.",
+        show_alert: true,
+      });
+      return;
+    }
+  }
+
   const claimed = await env.DB.prepare(
     "UPDATE reports SET status = 'processing' WHERE report_chat_id = ? AND report_message_id = ? AND source_chat_id = ? AND source_message_id = ? AND reported_user_id = ? AND status = 'open'"
   ).bind(reportChatId, reportMessageId, chatId, messageId, userId).run();
