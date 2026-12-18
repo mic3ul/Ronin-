@@ -620,7 +620,10 @@ test("report callback rejects source-message data that differs from the stored r
 });
 
 test("failed report deletion leaves the report open for a safe retry", async (t) => {
-  const calls = mockTelegramApi(t, { results: { deleteMessage: false } });
+  const calls = mockTelegramApi(t, {
+    memberStatus: (userId) => userId === 77 ? "administrator" : "member",
+    results: { deleteMessage: false },
+  });
   const DB = createFakeReportDb();
   await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, reportCallback());
 
@@ -663,7 +666,9 @@ test("a confirmed report ban is not repeated when message deletion fails", async
 });
 
 test("a confirmed report ban and deletion are not repeated when D1 finalization fails", async (t) => {
-  const calls = mockTelegramApi(t);
+  const calls = mockTelegramApi(t, {
+    memberStatus: (userId) => userId === 77 ? "administrator" : "member",
+  });
   const DB = createFakeReportDb({ failFinalization: true });
   const callback = reportCallback("report_ban|-100|55|42");
 
