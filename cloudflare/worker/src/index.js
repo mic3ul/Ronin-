@@ -96,6 +96,16 @@ export function normalizeMusicSearchQuery(query) {
     .slice(0, 100);
 }
 
+export function normalizeMusicCatalogTerms(query) {
+  const normalized = String(query ?? "")
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .replace(/[’‘'´]/gu, "")
+    .replace(/[-\u2010-\u2015\u2212]+/gu, " ");
+  return Array.from(new Set(normalized.match(/[\p{L}\p{N}]+/gu) || [])).slice(0, 8);
+}
+
 export function isMusicSearchCommand(command) {
   return command === "/music" || command === "/موسيقى" || command === "/يوت";
 }
@@ -373,12 +383,21 @@ async function sendMusicCatalogTrack(env, chatId, track) {
 
 async function searchMusicCatalog(env, chatId, query) {
   try {
-    const pattern = "%" + String(query || "").trim() + "%";
+    const terms = normalizeMusicCatalogTerms(query);
+    if (!terms.length) return false;
+    const clauses = terms.map(() =>
+      "(replace(replace(lower(title), char(39), ''), '’', '') LIKE ? " +
+      "OR replace(replace(lower(artist), char(39), ''), '’', '') LIKE ?)"
+    );
+    const parameters = terms.flatMap((term) => {
+      const pattern = "%" + term + "%";
+      return [pattern, pattern];
+    });
     const result = await env.DB.prepare(
       "SELECT id, title, artist, telegram_file_id, source_url, license_label, license_url " +
-      "FROM music_catalog WHERE lower(title) LIKE lower(?) " +
-      "OR lower(artist) LIKE lower(?) ORDER BY title COLLATE NOCASE LIMIT 6"
-    ).bind(pattern, pattern).all();
+      "FROM music_catalog WHERE " + clauses.join(" AND ") +
+      " ORDER BY title COLLATE NOCASE LIMIT 6"
+    ).bind(...parameters).all();
     const tracks = result.results || [];
     if (!tracks.length) return false;
     if (tracks.length === 1) {
@@ -786,7 +805,7 @@ async function handleNewCallback(env, callback) {
   if (data.startsWith("catalog:")) {
     const rawId = data.slice("catalog:".length);
     const id = Number(rawId);
-    if (!/^\\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+    if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "اختيار غير صالح.", show_alert: true });
       return true;
     }
