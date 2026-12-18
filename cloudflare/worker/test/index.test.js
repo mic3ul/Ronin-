@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, normalizeMusicSearchQuery, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
+import worker, { buildMusicKeyboardRows, duplicateFingerprint, extractMusicQuery, finishWhisperDraft, formatModerationFailureMessage, formatReportMessage, getProfileLevel, handleCallback, handleMessage, handlePrivateWhisper, isConfiguredGroup, isDrugSpam, isMusicSearchCommand, isRepeatedMessage, normalizeCommandToken, normalizeMusicTracks, normalizeMusicSearchQuery, parseMusicCatalogUploadCaption, isMusicCatalogAdmin, mergeMusicTracks, formatMusicDuration, processUpdate, safeEqual, WHISPER_HELP_TEXT } from "../src/index.js";
 test("the configured group allowlist fails closed for empty or malformed settings", () => {
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[-100123, 42]" }, -100123), true);
   assert.equal(isConfiguredGroup({ MAIN_GROUP_IDS: "[]" }, -100123), false);
@@ -79,6 +79,27 @@ test("music search normalizes a title-only query without requiring an artist", (
   assert.equal(normalizeMusicSearchQuery("  Thunder  "), "Thunder");
   assert.equal(normalizeMusicSearchQuery("  Thunder\u200B   "), "Thunder");
   assert.equal(normalizeMusicSearchQuery("  Army\u00A0Dreamers  "), "Army Dreamers");
+});
+
+test("music catalog uploads require explicit rights confirmation and source/license URLs", () => {
+  const metadata = parseMusicCatalogUploadCaption(
+    "/catalog_add Track | Artist | https://example.com/source | CC BY 4.0 | https://creativecommons.org/licenses/by/4.0/ | CONFIRM RIGHTS"
+  );
+  assert.equal(metadata.title, "Track");
+  assert.equal(metadata.licenseLabel, "CC BY 4.0");
+  assert.equal(parseMusicCatalogUploadCaption(
+    "/catalog_add Track | Artist | http://example.com/source | CC BY | https://example.com/license | CONFIRM RIGHTS"
+  ), null);
+  assert.equal(parseMusicCatalogUploadCaption(
+    "/catalog_add Track | Artist | https://example.com/source | CC BY | https://example.com/license | NO"
+  ), null);
+});
+
+test("music catalog admin allowlist supports CSV and JSON IDs", () => {
+  assert.equal(isMusicCatalogAdmin({ MUSIC_CATALOG_ADMIN_IDS: "123, 456" }, 123), true);
+  assert.equal(isMusicCatalogAdmin({ MUSIC_CATALOG_ADMIN_IDS: "[123,456]" }, 456), true);
+  assert.equal(isMusicCatalogAdmin({ MUSIC_CATALOG_ADMIN_IDS: "123,456" }, 789), false);
+  assert.equal(isMusicCatalogAdmin({}, 123), false);
 });
 
 test("music search uses dedicated aliases and does not shadow YouTube commands", () => {
@@ -1101,11 +1122,12 @@ test("music results merge Apple and Deezer, deduplicate tracks, and keep up to s
   ]);
 });
 
-function createMusicSearchDb() {
+function createMusicSearchDb(catalogTracks = []) {
   return {
     prepare(sql) {
       return {
-        bind() { return this; },
+        bound: [],
+        bind(...values) { this.bound = values; return this; },
         async first() {
           if (sql.includes("FROM allowed_groups WHERE chat_id=? AND active=1")) return { chat_id: -100123 };
           if (sql.includes("FROM members WHERE user_id = ?")) {
@@ -1115,6 +1137,17 @@ function createMusicSearchDb() {
             return { chat_id: -100123, user_id: 77, message_count: 1, reputation_points: 1 };
           }
           return null;
+        },
+        async all() {
+          if (!sql.includes("FROM music_catalog")) return { results: [] };
+          const terms = this.bound.filter((_, index) => index % 2 === 0)
+            .map((pattern) => String(pattern).slice(1, -1));
+          const normalize = (value) => String(value || "").normalize("NFKC")
+            .toLocaleLowerCase().replace(/[’‘']/gu, "");
+          const results = catalogTracks.filter((track) => terms.every((term) =>
+            [track.title, track.artist].some((field) => normalize(field).includes(normalize(term)))
+          ));
+          return { results: results.slice(0, 6) };
         },
         async run() { return { meta: { changes: 1 } }; },
       };
@@ -1210,6 +1243,185 @@ test("music search still returns Deezer results when Apple search is unavailable
 
   assert.ok(sentMessage);
   assert.equal(sentMessage.reply_markup.inline_keyboard[0][0].callback_data, "deezer:202");
+});
+
+test("يوت search sends a complete Telegram file from the licensed catalog before provider previews", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith("https://api.telegram.org/")) {
+      const method = target.split("/").pop();
+      sent.push({ method, payload: JSON.parse(options.body || "{}") });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 904 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Provider search should not run when a catalog match exists: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb([{
+      id: 17, title: "Army Dreamers", artist: "Kate Bush",
+      telegram_file_id: "telegram-full-audio-file-id",
+      source_url: "https://example.com/source",
+      license_label: "Direct permission",
+      license_url: "https://example.com/permission",
+    }]),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 58,
+    text: "يوت Army Dreamers",
+    entities: [],
+  });
+
+  const audio = sent.find((entry) => entry.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "telegram-full-audio-file-id");
+  assert.ok(audio.payload.caption.includes("Direct permission"));
+  assert.equal(audio.payload.reply_markup.inline_keyboard[0].length, 2);
+});
+
+test("يوت catalog search matches artist and title across a dash-separated query", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (!target.startsWith("https://api.telegram.org/")) {
+      throw new Error("Provider search should not run when the full catalog track matches: " + target);
+    }
+    const method = target.split("/").pop();
+    sent.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 906 } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb([
+      {
+        id: 31, title: "God's Plan", artist: "Drake",
+        telegram_file_id: "full-drake-gods-plan",
+        source_url: "https://example.com/drake-gods-plan",
+        license_label: "Direct permission",
+        license_url: "https://example.com/drake-license",
+      },
+      {
+        id: 32, title: "Hotline Bling", artist: "Drake",
+        telegram_file_id: "unrelated-drake-track",
+        source_url: "https://example.com/hotline-bling",
+        license_label: "Direct permission",
+        license_url: "https://example.com/drake-license",
+      },
+      {
+        id: 33, title: "God's Plan", artist: "Another Artist",
+        telegram_file_id: "wrong-artist-track",
+        source_url: "https://example.com/wrong-artist",
+        license_label: "Direct permission",
+        license_url: "https://example.com/other-license",
+      },
+    ]),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 59,
+    text: "يوت Drake - God's Plan",
+    entities: [],
+  });
+
+  const audio = sent.find((entry) => entry.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "full-drake-gods-plan");
+});
+
+test("catalog selection callback sends the selected full audio file", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  const track = {
+    id: 41, title: "God's Plan", artist: "Drake",
+    telegram_file_id: "full-drake-gods-plan",
+    source_url: "https://example.com/drake-gods-plan",
+    license_label: "Direct permission",
+    license_url: "https://example.com/drake-license",
+  };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() { return sql.includes("FROM music_catalog WHERE id=?") ? track : null; },
+      };
+    },
+  };
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (!target.startsWith("https://api.telegram.org/")) throw new Error("Unexpected URL: " + target);
+    const method = target.split("/").pop();
+    sent.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 907 } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "catalog-callback",
+    data: "catalog:41",
+    from: { id: 77 },
+    message: { chat: { id: -100123 } },
+  });
+
+  const audio = sent.find((entry) => entry.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "full-drake-gods-plan");
+});
+
+test("private catalog upload stores only admin-submitted full audio with a rights declaration", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  const sent = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async all() { return { results: [] }; },
+        async first() { return null; },
+        async run() { writes.push({ sql, values: this.values }); return { meta: { changes: 1 } }; },
+      };
+    },
+  };
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith("https://api.telegram.org/")) {
+      sent.push(JSON.parse(options.body || "{}"));
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 905 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected upload test URL: " + target);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await processUpdate({
+    message: {
+      chat: { id: 123, type: "private" },
+      from: { id: 123, first_name: "Owner", is_bot: false },
+      audio: { file_id: "full-file-id", file_size: 1024, title: "Track" },
+      caption: "/catalog_add Track | Artist | https://example.com/source | CC BY 4.0 | https://creativecommons.org/licenses/by/4.0/ | CONFIRM RIGHTS",
+    },
+  }, { DB, TELEGRAM_BOT_TOKEN: "test-token", MUSIC_CATALOG_ADMIN_IDS: "123" });
+
+  const insert = writes.find((write) => write.sql.includes("INSERT INTO music_catalog"));
+  assert.ok(insert);
+  assert.ok(insert.values.includes("full-file-id"));
+  assert.ok(sent.some((payload) => String(payload.text || "").includes("أُضيف الملف الكامل")));
 });
 
 test("single-title music search retries alternate Apple storefronts without adding an artist", async (t) => {

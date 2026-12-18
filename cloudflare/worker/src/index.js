@@ -96,6 +96,16 @@ export function normalizeMusicSearchQuery(query) {
     .slice(0, 100);
 }
 
+export function normalizeMusicCatalogTerms(query) {
+  const normalized = String(query ?? "")
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .replace(/[’‘'´]/gu, "")
+    .replace(/[-\u2010-\u2015\u2212]+/gu, " ");
+  return Array.from(new Set(normalized.match(/[\p{L}\p{N}]+/gu) || [])).slice(0, 8);
+}
+
 export function isMusicSearchCommand(command) {
   return command === "/music" || command === "/موسيقى" || command === "/يوت";
 }
@@ -282,12 +292,138 @@ async function fetchMusicProviderTracks(provider, query, country = null) {
   return normalizeMusicTracks(data, provider);
 }
 
+export function parseMusicCatalogUploadCaption(caption) {
+  const match = String(caption ?? "").trim().match(/^\/catalog_add(?:@\w+)?\s+([\s\S]+)$/i);
+  if (!match) return null;
+  const parts = match[1].split("|").map((part) => part.trim());
+  if (parts.length !== 6) return null;
+  const [title, artist, sourceUrl, licenseLabel, licenseUrl, confirmation] = parts;
+  const isHttps = (value) => {
+    try { return new URL(value).protocol === "https:"; } catch { return false; }
+  };
+  if (!title || title.length > 160 || !artist || artist.length > 120 ||
+      !licenseLabel || licenseLabel.length > 80 ||
+      !isHttps(sourceUrl) || !isHttps(licenseUrl) ||
+      confirmation.toUpperCase() !== "CONFIRM RIGHTS") return null;
+  return { title, artist, sourceUrl, licenseLabel, licenseUrl };
+}
+
+export function isMusicCatalogAdmin(env, userId) {
+  const raw = String(env?.MUSIC_CATALOG_ADMIN_IDS ?? "").trim();
+  if (!raw) return false;
+  let values;
+  try {
+    const parsed = JSON.parse(raw);
+    values = Array.isArray(parsed) ? parsed : raw.split(",");
+  } catch {
+    values = raw.split(",");
+  }
+  const allowed = new Set(values.map((value) => Number(String(value).trim()))
+    .filter((value) => Number.isSafeInteger(value) && value > 0));
+  return allowed.has(Number(userId));
+}
+
+async function handleMusicCatalogUpload(env, message) {
+  const caption = String(message?.caption || message?.text || "").trim();
+  if (!/^\/catalog_add(?:@\w+)?(?:\s|$)/i.test(caption)) return false;
+  if (message?.chat?.type !== "private") {
+    await sendText(env, message.chat.id, "أرسل الملفات المرخّصة إلى البوت في الخاص فقط.");
+    return true;
+  }
+  if (!isMusicCatalogAdmin(env, message?.from?.id)) {
+    await sendText(env, message.chat.id, "هذا الأمر متاح لمشرفي كتالوج الموسيقى فقط.");
+    return true;
+  }
+  const audio = message.audio;
+  if (!audio?.file_id) {
+    await sendText(env, message.chat.id,
+      "أرفق ملفاً صوتياً كـ Audio واكتب في وصفه:\n" +
+      "<code>/catalog_add العنوان | الفنان | رابط المصدر | نوع الترخيص | رابط إثبات الترخيص | CONFIRM RIGHTS</code>");
+    return true;
+  }
+  if (Number(audio.file_size || 0) > 50 * 1024 * 1024) {
+    await sendText(env, message.chat.id, "حجم الملف يتجاوز حد Telegram الحالي لإرسال الصوت عبر البوت (50 MB).");
+    return true;
+  }
+  const metadata = parseMusicCatalogUploadCaption(caption);
+  if (!metadata) {
+    await sendText(env, message.chat.id,
+      "بيانات الكتالوج غير مكتملة أو غير صالحة. أضف العنوان والفنان وروابط المصدر والترخيص، واكتب CONFIRM RIGHTS في النهاية.");
+    return true;
+  }
+  await env.DB.prepare(
+    "INSERT INTO music_catalog (title, artist, telegram_file_id, source_url, license_label, license_url, uploaded_by) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+    "ON CONFLICT(telegram_file_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, source_url=excluded.source_url, license_label=excluded.license_label, license_url=excluded.license_url, uploaded_by=excluded.uploaded_by"
+  ).bind(metadata.title, metadata.artist, audio.file_id, metadata.sourceUrl,
+    metadata.licenseLabel, metadata.licenseUrl, message.from.id).run();
+  await sendText(env, message.chat.id,
+    "✅ أُضيف الملف الكامل إلى كتالوج Ronin. سيظهر عند البحث عن العنوان.\n" +
+    "<b>تذكير:</b> تأكد أن الترخيص أو إذن صاحب الحقوق يسمح بإعادة إرسال الملف عبر Telegram.");
+  return true;
+}
+
+async function sendMusicCatalogTrack(env, chatId, track) {
+  await telegram(env, "sendAudio", {
+    chat_id: chatId,
+    audio: track.telegram_file_id,
+    title: String(track.title || "مقطع موسيقي").slice(0, 64),
+    performer: String(track.artist || "").slice(0, 64),
+    caption: "🎵 <b>" + escapeHtml(track.title || "مقطع موسيقي") + "</b>\n" +
+      escapeHtml(track.artist || "") +
+      "\nالترخيص: " + escapeHtml(track.license_label || "وفق بيانات صاحب الملف") +
+      "\n<code>Done : @RoninBot</code>",
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [[
+      { text: "صفحة المصدر", url: track.source_url },
+      { text: "تفاصيل الترخيص", url: track.license_url }
+    ]] }
+  });
+}
+
+async function searchMusicCatalog(env, chatId, query) {
+  try {
+    const terms = normalizeMusicCatalogTerms(query);
+    if (!terms.length) return false;
+    const clauses = terms.map(() =>
+      "(replace(replace(lower(title), char(39), ''), '’', '') LIKE ? " +
+      "OR replace(replace(lower(artist), char(39), ''), '’', '') LIKE ?)"
+    );
+    const parameters = terms.flatMap((term) => {
+      const pattern = "%" + term + "%";
+      return [pattern, pattern];
+    });
+    const result = await env.DB.prepare(
+      "SELECT id, title, artist, telegram_file_id, source_url, license_label, license_url " +
+      "FROM music_catalog WHERE " + clauses.join(" AND ") +
+      " ORDER BY title COLLATE NOCASE LIMIT 6"
+    ).bind(...parameters).all();
+    const tracks = result.results || [];
+    if (!tracks.length) return false;
+    if (tracks.length === 1) {
+      await sendMusicCatalogTrack(env, chatId, tracks[0]);
+      return true;
+    }
+    await sendText(env, chatId, "🎵 <b>ملفات كاملة مرخّصة في كتالوج Ronin:</b>",
+      { reply_markup: { inline_keyboard: tracks.map((track) => [{
+        text: (String(track.title || "مقطع") + " — " + String(track.artist || "")).slice(0, 60),
+        callback_data: "catalog:" + track.id,
+      }]) } });
+    return true;
+  } catch (error) {
+    console.warn("Music catalog lookup unavailable; falling back to provider search", error);
+    return false;
+  }
+}
+
 async function searchMusic(env, chatId, query) {
   const clean = normalizeMusicSearchQuery(query);
   if (!clean) {
     await sendText(env, chatId, "اكتب اسم الأغنية بعد «/موسيقى». مثال: /موسيقى Thunder");
     return;
   }
+
+  if (await searchMusicCatalog(env, chatId, clean)) return;
 
   // The title is a complete search query by itself; an artist name is optional.
   const primary = await Promise.allSettled([
@@ -666,6 +802,24 @@ export async function handlePrivateWhisper(env,message) {
 
 async function handleNewCallback(env, callback) {
   const data = callback.data || "";
+  if (data.startsWith("catalog:")) {
+    const rawId = data.slice("catalog:".length);
+    const id = Number(rawId);
+    if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "اختيار غير صالح.", show_alert: true });
+      return true;
+    }
+    const track = await env.DB.prepare(
+      "SELECT id, title, artist, telegram_file_id, source_url, license_label, license_url FROM music_catalog WHERE id=?"
+    ).bind(id).first();
+    if (!track) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "لم يعد الملف موجوداً في الكتالوج.", show_alert: true });
+      return true;
+    }
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "🎵 جارٍ إرسال الملف الكامل." });
+    await sendMusicCatalogTrack(env, callback.message.chat.id, track);
+    return true;
+  }
   if (data.startsWith("menu:")) {
     const key = data.slice(5);
     if (key === "home") await sendCategoryHome(env, callback.message.chat.id);
@@ -1401,7 +1555,8 @@ export async function processUpdate(update, env) {
   }
   if (update.message && update.message.chat && update.message.chat.type === "private") {
     await registerPrivateUser(env, update.message.from);
-    const handledWhisper = await handlePrivateWhisper(env, update.message);
+    const handledCatalog = await handleMusicCatalogUpload(env, update.message);
+    const handledWhisper = handledCatalog || await handlePrivateWhisper(env, update.message);
     if (!handledWhisper && (update.message.text || "").trim().split(/\s+/)[0] === "/start") await sendRoninWelcome(env, update.message.chat.id, false);
   }
   if (update.message) await handleMessage(env, update.message);

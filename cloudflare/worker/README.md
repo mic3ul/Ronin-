@@ -195,3 +195,14 @@ feature-identical.
 
 
 Music command aliases: `/music`, `/موسيقى`, and `/يوت` (also `يوت`). YouTube remains available through `/yt` and `/youtube`.
+
+
+## Full-length Telegram music catalog
+
+Ronin supports a private, administrator-only catalog for full audio files that the operator owns or is explicitly licensed to redistribute. Set the Cloudflare Worker variable `MUSIC_CATALOG_ADMIN_IDS` to a comma-separated list of Telegram numeric user IDs (or a JSON array). An allowlisted administrator sends an MP3/M4A as Telegram Audio in the bot's private chat, with this caption:
+
+```text
+/catalog_add Title | Artist | https://source.example/track | CC BY 4.0 | https://license.example/proof | CONFIRM RIGHTS
+```
+
+The bot stores Telegram's `file_id` plus attribution and license evidence in D1; it does not download or rehost the uploaded file. Later, `يوت Title`, `/يوت Title`, `/music Title`, or `/موسيقى Title` checks this catalog first and returns the complete Telegram audio file when a match exists. Otherwise the existing Apple/Deezer preview search remains the fallback. Administrators must confirm they have redistribution rights for each uploaded recording; the bot does not independently verify licenses. Files larger than Telegram's current 50 MB audio-send limit are rejected.
