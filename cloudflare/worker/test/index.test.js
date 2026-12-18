@@ -1138,7 +1138,17 @@ function createMusicSearchDb(catalogTracks = []) {
           }
           return null;
         },
-        async all() { return { results: sql.includes("FROM music_catalog") ? catalogTracks : [] }; },
+        async all() {
+          if (!sql.includes("FROM music_catalog")) return { results: [] };
+          const terms = this.bound.filter((_, index) => index % 2 === 0)
+            .map((pattern) => String(pattern).slice(1, -1));
+          const normalize = (value) => String(value || "").normalize("NFKC")
+            .toLocaleLowerCase().replace(/[’‘']/gu, "");
+          const results = catalogTracks.filter((track) => terms.every((term) =>
+            [track.title, track.artist].some((field) => normalize(field).includes(normalize(term)))
+          ));
+          return { results: results.slice(0, 6) };
+        },
         async run() { return { meta: { changes: 1 } }; },
       };
     },
@@ -1274,6 +1284,102 @@ test("يوت search sends a complete Telegram file from the licensed catalog bef
   assert.equal(audio.payload.audio, "telegram-full-audio-file-id");
   assert.ok(audio.payload.caption.includes("Direct permission"));
   assert.equal(audio.payload.reply_markup.inline_keyboard[0].length, 2);
+});
+
+test("يوت catalog search matches artist and title across a dash-separated query", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (!target.startsWith("https://api.telegram.org/")) {
+      throw new Error("Provider search should not run when the full catalog track matches: " + target);
+    }
+    const method = target.split("/").pop();
+    sent.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 906 } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleMessage({
+    DB: createMusicSearchDb([
+      {
+        id: 31, title: "God's Plan", artist: "Drake",
+        telegram_file_id: "full-drake-gods-plan",
+        source_url: "https://example.com/drake-gods-plan",
+        license_label: "Direct permission",
+        license_url: "https://example.com/drake-license",
+      },
+      {
+        id: 32, title: "Hotline Bling", artist: "Drake",
+        telegram_file_id: "unrelated-drake-track",
+        source_url: "https://example.com/hotline-bling",
+        license_label: "Direct permission",
+        license_url: "https://example.com/drake-license",
+      },
+      {
+        id: 33, title: "God's Plan", artist: "Another Artist",
+        telegram_file_id: "wrong-artist-track",
+        source_url: "https://example.com/wrong-artist",
+        license_label: "Direct permission",
+        license_url: "https://example.com/other-license",
+      },
+    ]),
+    MAIN_GROUP_IDS: "[-100123]",
+    TELEGRAM_BOT_TOKEN: "test-token",
+  }, {
+    chat: { id: -100123, type: "supergroup", title: "Music test" },
+    from: { id: 77, first_name: "Member", is_bot: false },
+    message_id: 59,
+    text: "يوت Drake - God's Plan",
+    entities: [],
+  });
+
+  const audio = sent.find((entry) => entry.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "full-drake-gods-plan");
+});
+
+test("catalog selection callback sends the selected full audio file", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  const track = {
+    id: 41, title: "God's Plan", artist: "Drake",
+    telegram_file_id: "full-drake-gods-plan",
+    source_url: "https://example.com/drake-gods-plan",
+    license_label: "Direct permission",
+    license_url: "https://example.com/drake-license",
+  };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() { return sql.includes("FROM music_catalog WHERE id=?") ? track : null; },
+      };
+    },
+  };
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (!target.startsWith("https://api.telegram.org/")) throw new Error("Unexpected URL: " + target);
+    const method = target.split("/").pop();
+    sent.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 907 } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await handleCallback({ DB, TELEGRAM_BOT_TOKEN: "test-token" }, {
+    id: "catalog-callback",
+    data: "catalog:41",
+    from: { id: 77 },
+    message: { chat: { id: -100123 } },
+  });
+
+  const audio = sent.find((entry) => entry.method === "sendAudio");
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, "full-drake-gods-plan");
 });
 
 test("private catalog upload stores only admin-submitted full audio with a rights declaration", async (t) => {
