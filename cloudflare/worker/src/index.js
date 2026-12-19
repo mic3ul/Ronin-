@@ -1053,7 +1053,18 @@ export async function handleCallback(env, callback) {
     return;
   }
 
-  const authorized = await isChatAdmin(env, reportChatId, actorId).catch(() => false);
+  let authorized;
+  try {
+    authorized = await isChatAdmin(env, reportChatId, actorId);
+  } catch (error) {
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "تعذر التحقق من صلاحياتك الآن. لم يُنفذ أي إجراء؛ حاول لاحقاً.",
+      show_alert: true,
+    });
+    console.warn("report moderator lookup failed", error);
+    return;
+  }
   if (!authorized) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "هذه العملية للمشرفين فقط.", show_alert: true });
     return;
@@ -1078,6 +1089,29 @@ export async function handleCallback(env, callback) {
   if (![chatId, messageId, userId].every(Number.isSafeInteger)) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "بيانات البلاغ غير صالحة.", show_alert: true });
     return;
+  }
+
+  if (action === "report_ban") {
+    let targetIsAdmin;
+    try {
+      targetIsAdmin = await isChatAdmin(env, chatId, userId);
+    } catch (error) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "تعذر التحقق من صلاحيات العضو المستهدف. لم يُنفذ الحظر؛ حاول لاحقاً.",
+        show_alert: true,
+      });
+      console.warn("report target admin lookup failed", error);
+      return;
+    }
+    if (targetIsAdmin) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "لا يمكن حظر مشرف المجموعة أو مؤسسها.",
+        show_alert: true,
+      });
+      return;
+    }
   }
 
   const claimed = await env.DB.prepare(
@@ -1201,7 +1235,9 @@ export async function handleMessage(env, message, edited = false) {
   if (!groupMember) return;
   const text = getText(message);
   if (!edited && !/^\//.test(text.trim()) && await isRepeatedMessage(env,message).catch(error=>{console.warn("duplicate detection failed",error);return false;})) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) {
+    const senderAdmin = await isChatAdmin(env, message.chat.id, userId).catch(() => null);
+    if (senderAdmin === null) return;
+    if (senderAdmin) {
       await recordClean(env.DB, userId, message.chat.id);
       return;
     }
@@ -1224,7 +1260,9 @@ export async function handleMessage(env, message, edited = false) {
   const lowEmoji = isSingleEmoji(text) && groupReputation < Number(env.SINGLE_EMOJI_REP_THRESHOLD || DEFAULTS.emoji);
   const moderationReason = reason || (lowMedia ? "media from low-reputation account" : null) || (lowLink ? "link from low-reputation account" : null) || (lowEmoji ? "single-emoji spam" : null);
   if (moderationReason) {
-    if (await isChatAdmin(env, message.chat.id, userId).catch(() => true)) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
+    const senderAdmin = await isChatAdmin(env, message.chat.id, userId).catch(() => null);
+    if (senderAdmin === null) return;
+    if (senderAdmin) { if (!edited) await recordClean(env.DB, userId, message.chat.id); return; }
     try {
       await telegramConfirmed(env, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id });
     } catch (error) {
