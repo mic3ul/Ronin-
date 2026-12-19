@@ -648,7 +648,10 @@ test("a confirmed report deletion is not repeated when D1 finalization fails", a
 });
 
 test("a confirmed report ban is not repeated when message deletion fails", async (t) => {
-  const calls = mockTelegramApi(t, { results: { deleteMessage: false } });
+  const calls = mockTelegramApi(t, {
+    memberStatus: (userId) => userId === 77 ? "administrator" : "member",
+    results: { deleteMessage: false },
+  });
   const DB = createFakeReportDb();
   const callback = reportCallback("report_ban|-100|55|42");
 
