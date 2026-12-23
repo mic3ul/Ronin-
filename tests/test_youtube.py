@@ -41,6 +41,8 @@ def test_duration_formatting(seconds, expected):
         "https://www.youtube.com/watch?v=abc",
         "https://youtube.com/watch?v=abc",
         "https://www.youtube.com:443/watch?v=abc",
+        "https://youtu.be/abc",
+        "https://m.youtube.com/watch?v=abc",
     ],
 )
 def test_accepts_real_youtube_hosts(url):
@@ -52,6 +54,8 @@ def test_accepts_real_youtube_hosts(url):
     [
         "http://www.youtube.com/watch?v=abc",
         "https://www.youtube.com:444/watch?v=abc",
+        "https://www.youtube.com:not-a-port/watch?v=abc",
+        "https://youtu.be:99999/abc",
         "https://www.youtube.com.evil.example/watch?v=abc",
         "https://youtube.com.evil.example/watch?v=abc",
         "https://notyoutube.com/watch?v=abc",
