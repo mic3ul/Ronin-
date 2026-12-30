@@ -45,6 +45,8 @@ def test_duration_formatting(seconds, expected):
         "https://youtu.be:443/abc",
         "https://m.youtube.com/watch?v=abc",
         "https://m.youtube.com:443/watch?v=abc",
+        "https://YOUTU.BE/abc",
+        "https://M.YouTube.com/watch?v=abc",
     ],
 )
 def test_accepts_real_youtube_hosts(url):
