@@ -10,6 +10,7 @@ from . import personal_actions  # Must be before callbacks (callbacks imports fr
 from . import callbacks
 from . import group_events
 from . import reactions
+from . import shipping
 
 
 def register_all_handlers(dp: Dispatcher) -> None:
@@ -17,6 +18,7 @@ def register_all_handlers(dp: Dispatcher) -> None:
     # Error handler should be first
     dp.include_router(exceptions.router)
     dp.include_router(reactions.router)
+    dp.include_router(shipping.router)
     
     # Admin actions
     dp.include_router(admin_actions.router)
