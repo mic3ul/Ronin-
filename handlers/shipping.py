@@ -13,7 +13,7 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
+    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageReactionUpdated,
 )
 
 from config import config
@@ -51,7 +51,7 @@ async def set_shipping_gender(message: Message) -> None:
 @router.channel_post(F.text.regexp(r"(?i)^\s*اربطني\s*$"))
 async def channel_shipping_request(message: Message) -> None:
     """A channel post cannot reliably expose its human author; ask an admin to confirm."""
-    if not config.groups.is_linked_channel(message.chat.id):
+    if not config.shipping.enabled or not config.groups.is_linked_channel(message.chat.id):
         return
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
@@ -67,6 +67,9 @@ async def channel_shipping_request(message: Message) -> None:
 
 @router.callback_query(F.data.startswith("ship_confirm:"))
 async def confirm_shipping_request(callback: CallbackQuery) -> None:
+    if not config.shipping.enabled:
+        await callback.answer("ميزة الشحن متوقفة حالياً.", show_alert=True)
+        return
     if callback.from_user is None:
         await callback.answer("تعذر تحديد حسابك.", show_alert=True)
         return
