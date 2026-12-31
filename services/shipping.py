@@ -5,11 +5,14 @@ from __future__ import annotations
 import random
 from collections.abc import Iterable
 
+from cachetools import TTLCache
+
 from db.database import ormar_config
 from db.models.shipping import ShippingInteraction, ShippingPair, ShippingProfile
 
 
 GENDERS = frozenset({"male", "female"})
+_recent_message_authors: TTLCache = TTLCache(maxsize=20000, ttl=86400)
 
 
 async def init_shipping_storage() -> None:
@@ -56,6 +59,27 @@ async def record_interaction(chat_id: int, actor_id: int, target_id: int, weight
         )
     else:
         await row.update(score=min(row.score + weight, 1000))
+
+
+async def observe_message(message) -> None:
+    """Learn only from public group replies; message text is never stored."""
+    if (not config.shipping.enabled or message.from_user is None
+            or not config.groups.is_main_group(message.chat.id)):
+        return
+    _recent_message_authors[(message.chat.id, message.message_id)] = message.from_user.id
+    replied = message.reply_to_message
+    if replied is not None and replied.from_user is not None:
+        await record_interaction(message.chat.id, message.from_user.id, replied.from_user.id, weight=3)
+
+
+async def observe_reaction(event) -> None:
+    """Associate a visible reaction with a message author seen during this run."""
+    if (not config.shipping.enabled or event.user is None or event.user.is_bot
+            or not config.groups.is_main_group(event.chat.id) or not event.new_reaction):
+        return
+    target_id = _recent_message_authors.get((event.chat.id, event.message_id))
+    if target_id is not None:
+        await record_interaction(event.chat.id, event.user.id, target_id, weight=1)
 
 
 async def interaction_scores(chat_ids: Iterable[int]) -> dict[tuple[int, int], int]:
