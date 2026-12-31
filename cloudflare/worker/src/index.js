@@ -1,4 +1,5 @@
 const WEBHOOK_PATH = "/telegram/webhook";
+let shippingWebhookConfigured = false;
 const MAX_BODY_BYTES = 1024 * 1024;
 const DEFAULTS = { links: 20, media: 15, emoji: 15, drug: 30, burstRep: 15, burstWindow: 120, burstCount: 4, autoban: 20, autobanRep: 50 };
 
@@ -1250,6 +1251,19 @@ export default {
       update = JSON.parse(raw);
     } catch { return json({ error: "invalid_json" }, 400); }
     if (!Number.isSafeInteger(update.update_id)) return json({ error: "invalid_update_id" }, 400);
+    if (!shippingWebhookConfigured) {
+      try {
+        await telegram(env, "setWebhook", {
+          url: url.origin + WEBHOOK_PATH,
+          secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+          allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member", "channel_post"],
+          drop_pending_updates: false
+        });
+        shippingWebhookConfigured = true;
+      } catch (error) {
+        console.warn("Ronin shipping webhook update will be retried", error);
+      }
+    }
     try {
       const inserted = await env.DB.prepare("INSERT OR IGNORE INTO processed_updates (update_id, status) VALUES (?, 'processing')").bind(update.update_id).run();
       if (inserted.meta && inserted.meta.changes === 0) {
