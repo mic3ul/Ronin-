@@ -161,3 +161,27 @@ async def save_pairings(channel_id: int, pairs: list[tuple[int, int]]) -> None:
     for a, b in pairs:
         low, high = sorted((a, b))
         await ShippingPair.objects.create(channel_id=channel_id, user_low=low, user_high=high)
+
+
+def select_any_pairings(
+    user_ids: list[int],
+    used: set[tuple[int, int]],
+    max_pairs: int = 4,
+) -> list[tuple[int, int]]:
+    """Randomly pair moderators without gender/profile requirements or repeats."""
+    candidates = list(dict.fromkeys(user_ids))
+    random.shuffle(candidates)
+    pairs: list[tuple[int, int]] = []
+    while len(candidates) >= 2 and len(pairs) < max_pairs:
+        # Prefer a partner that has not previously appeared with this person.
+        first = candidates.pop()
+        fresh_index = next(
+            (i for i, other in enumerate(candidates)
+             if tuple(sorted((first, other))) not in used),
+            None,
+        )
+        if fresh_index is None:
+            continue
+        second = candidates.pop(fresh_index)
+        pairs.append((first, second))
+    return pairs
