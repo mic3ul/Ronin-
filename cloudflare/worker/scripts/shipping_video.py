@@ -128,6 +128,21 @@ def main():
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video),
         ], check=True)
 
+        audio_url = os.environ.get("SHIPPING_AUDIO_URL", "").strip()
+        if audio_url:
+            audio_file = root / "background-audio"
+            request = urllib.request.Request(audio_url, headers={"User-Agent": "Ronin-Shipping/1.0"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                audio_file.write_bytes(response.read())
+            muxed = root / "shipping-with-audio.mp4"
+            subprocess.run([
+                "ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
+                "-stream_loop", "-1", "-i", str(audio_file), "-map", "0:v:0",
+                "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                "-shortest", "-movflags", "+faststart", str(muxed),
+            ], check=True)
+            video = muxed
+
         boundary = "----RoninShippingBoundary"
         body = bytearray()
         def field(name, value):
