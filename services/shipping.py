@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import random
 from collections.abc import Iterable
+
+import random
 
 from cachetools import TTLCache
 
