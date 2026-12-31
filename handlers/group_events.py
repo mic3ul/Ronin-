@@ -46,7 +46,7 @@ from services.cache import (
     MemberData
 )
 from services.announcements import track_message
-from services import burst
+from services import burst, shipping
 from services import reactions
 from services.recent_messages import delete_recent_messages, delete_message_if_present, ban_and_cleanup
 from utils import (
@@ -573,6 +573,8 @@ async def _process_user_message(message: Message, count_clean_message: bool) -> 
     # skip channel-originated messages (sender_chat set, from_user is None)
     if message.from_user is None:
         return
+
+    await shipping.observe_message(message)
 
     if count_clean_message and message.external_reply and await _handle_external_reply(message):
         return
