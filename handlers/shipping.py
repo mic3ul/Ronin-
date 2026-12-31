@@ -13,11 +13,10 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageReactionUpdated,
+    CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageReactionUpdated,
 )
 
 from config import config
-from db.models.shipping import ShippingProfile
 from services import shipping
 from services.shipping_video import render_shipping_video
 
@@ -28,6 +27,15 @@ _channel_locks: dict[int, asyncio.Lock] = {}
 
 def _lock(channel_id: int) -> asyncio.Lock:
     return _channel_locks.setdefault(channel_id, asyncio.Lock())
+
+
+@router.message(Command("shipoff"))
+async def opt_out_shipping(message: Message) -> None:
+    if message.chat.type != "private" or message.from_user is None:
+        await message.reply("أرسل هذا الأمر في الخاص مع البوت.")
+        return
+    await shipping.opt_out(message.from_user.id)
+    await message.answer("تم إيقاف مشاركتك في لعبة الشحن.")
 
 
 @router.message(Command("shipgender"))
@@ -152,13 +160,12 @@ async def _build_and_send(callback: CallbackQuery, channel_id: int, initiator_id
                 duration=config.shipping.duration_seconds,
                 fps=config.shipping.fps,
             )
-            with open(output, "rb") as video:
-                await callback.bot.send_video(
-                    chat_id=channel_id,
-                    video=video,
-                    caption="💘 Ronin Shipping — توافق ترفيهي بين مشرفي القناة",
-                    supports_streaming=True,
-                )
+            await callback.bot.send_video(
+                chat_id=channel_id,
+                video=FSInputFile(output, filename="ronin-shipping.mp4"),
+                caption="💘 Ronin Shipping — توافق ترفيهي بين مشرفي القناة",
+                supports_streaming=True,
+            )
             await shipping.save_pairings(channel_id, pairs)
         except Exception:
             logger.exception("Shipping video generation or delivery failed")
