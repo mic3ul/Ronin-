@@ -339,3 +339,12 @@ https://huggingface.co/prithivMLmods/siglip2-x256-explicit-content - Our current
 ## Author of Samurai
 
 (C) 2026 Abraham Tugalov
+
+
+## Shipping video game
+
+- A channel administrator can post `اربطني` in a configured linked channel. Since Telegram channel-post updates do not reliably identify the human administrator who authored a post, an administrator must press the confirmation button; the button click is verified against the channel's live administrator list.
+- Each participant must start the bot privately and opt in with `/shipgender male` or `/shipgender female`. Use `/shipoff` to opt out. Gender is never inferred from a name or photo.
+- Ronin selects up to four disjoint male/female administrator pairs, always including the confirming administrator in the first pair. It avoids repeating previously used pairs in that channel.
+- Compatibility is a playful score based only on public replies and visible reactions in configured main groups between opted-in participants. Message text is not stored, and private chats are not inspected.
+- The renderer creates a square MP4 using FFmpeg and the administrators' Telegram profile photos. Install FFmpeg (the Docker image includes it). A licensed soundtrack can be configured with `SHIPPING_AUDIO_PATH`; without it, the generated video is silent. The copyrighted audio from a reference TikTok is not bundled.
