@@ -24,7 +24,7 @@ from services.announcements import set_bot as set_announcements_bot, run_schedul
 from services.healthcheck import start_health_server, stop_health_server, get_health_server
 from services.cache import start_batch_flush_task, stop_batch_flush_task, flush_member_updates
 from services import ml_manager
-from services import reactions
+from services import reactions, shipping
 
 # Configure logging
 logging.basicConfig(
@@ -46,6 +46,7 @@ async def on_startup(bot: Bot) -> None:
 
     # Initialize database
     await init_db()
+    await shipping.init_shipping_storage()
     logger.info("Database connected")
     await reactions.start(bot)
 
