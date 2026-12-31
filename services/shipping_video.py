@@ -86,12 +86,21 @@ def _frame_at(
     local = (t - intro) - index * segment
     first_id, second_id = pairs[index]
     half = segment / 2
-    user_id = first_id if local < half else second_id
-    phase = local if local < half else local - half
-    phase_duration = max(0.1, half)
-    progress = min(1.0, phase / phase_duration)
-    zoom = 1.02 + 0.10 * progress
-    frame = _cover(images[user_id], zoom, -0.08 if index % 2 else 0.08)
+    transition = min(0.45, half * 0.12)
+    if local < half - transition / 2:
+        user_id = first_id
+        progress = local / max(0.1, half)
+        frame = _cover(images[first_id], 1.02 + 0.10 * progress, -0.08 if index % 2 else 0.08)
+    elif local > half + transition / 2:
+        user_id = second_id
+        progress = (local - half) / max(0.1, half)
+        frame = _cover(images[second_id], 1.02 + 0.10 * progress, 0.08 if index % 2 else -0.08)
+    else:
+        alpha = (local - (half - transition / 2)) / transition
+        first_frame = _cover(images[first_id], 1.08, -0.08 if index % 2 else 0.08)
+        second_frame = _cover(images[second_id], 1.02, 0.08 if index % 2 else -0.08)
+        frame = Image.blend(first_frame, second_frame, max(0.0, min(1.0, alpha)))
+        user_id = first_id if alpha < 0.5 else second_id
     overlay = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     draw.rectangle((0, SIZE - 118, SIZE, SIZE), fill=(0, 0, 0, 150))
