@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import subprocess
 from io import BytesIO
 from pathlib import Path
@@ -62,6 +61,7 @@ def _frame_at(
     duration: float,
     pairs: list[tuple[int, int]],
     images: dict[int, Image.Image],
+    names: dict[int, str],
 ) -> Image.Image:
     intro = 2.0
     outro = 1.5
@@ -96,7 +96,7 @@ def _frame_at(
     draw = ImageDraw.Draw(overlay)
     draw.rectangle((0, SIZE - 118, SIZE, SIZE), fill=(0, 0, 0, 150))
     draw.text((SIZE // 2, SIZE - 82), f"SHIP {index + 1}", font=_font(27, True), fill="white", anchor="mm")
-    draw.text((SIZE // 2, SIZE - 42), "RONIN", font=_font(16, True), fill=(245, 205, 220), anchor="mm")
+    draw.text((SIZE // 2, SIZE - 42), names.get(user_id, "RONIN")[:34], font=_font(16, True), fill=(245, 205, 220), anchor="mm")
     frame = Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
     return frame
 
@@ -109,6 +109,7 @@ def render_shipping_video(
     audio_path: str | None = None,
     duration: float = DEFAULT_DURATION,
     fps: int = 24,
+    names: dict[int, str] | None = None,
 ) -> str:
     """Stream frames to FFmpeg; optional soundtrack must be supplied by the operator."""
     if not pairs:
@@ -120,7 +121,8 @@ def render_shipping_video(
     if audio_path and not Path(audio_path).is_file():
         raise FileNotFoundError(f"shipping audio not found: {audio_path}")
 
-    images = {user_id: _photo(data, i) for i, (user_id, data) in enumerate(photos.items())}
+    names = names or {}
+    images = {user_id: _photo(data, i) for i, (user_id, data) in enumerate(photos.items())
     for a, b in pairs:
         images.setdefault(a, _photo(photos.get(a), a % 97))
         images.setdefault(b, _photo(photos.get(b), b % 97))
@@ -148,7 +150,7 @@ def render_shipping_video(
         assert process.stdin is not None
         for frame_no in range(total_frames):
             t = frame_no / fps
-            frame = _frame_at(t, duration, pairs, images)
+            frame = _frame_at(t, duration, pairs, images, names)
             process.stdin.write(frame.tobytes())
         process.stdin.close()
         stderr = process.stderr.read() if process.stderr else b""
