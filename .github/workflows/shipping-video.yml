@@ -1,0 +1,34 @@
+name: Ronin shipping video
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: Telegram channel ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ronin-shipping-${{ inputs.chat_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install --disable-pip-version-check Pillow
+      - name: Render and send shipping video
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SHIPPING_CHAT_ID: ${{ inputs.chat_id }}
+        run: python cloudflare/worker/scripts/shipping_video.py
