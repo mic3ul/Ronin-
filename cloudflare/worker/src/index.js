@@ -1220,6 +1220,37 @@ export async function handleMessage(env, message, edited = false) {
   groupMember = await getGroupMember(env.DB, message.chat.id, userId);
   if (!edited && groupMember) await checkBurst(env, env.DB, message, groupMember).catch(() => null);
 }
+async function handleShippingChannelPost(env, post) {
+  if (!post || post.chat?.type !== "channel") return false;
+  const text = String(post.text || post.caption || "").trim();
+  if (!/^اربطني(?:@\\w+)?$/u.test(text)) return false;
+  if (!env.GITHUB_TOKEN) {
+    await sendText(env, post.chat.id, "ميزة الفيديو غير مهيأة بعد: ينقص اتصال GitHub Actions.");
+    return true;
+  }
+  const repository = String(env.SHIPPING_GITHUB_REPOSITORY || "mic3ul/Ronin-");
+  const workflowRef = String(env.SHIPPING_WORKFLOW_REF || "feature/worker-shipping-generator");
+  const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/shipping-video.yml/dispatches", {
+    method: "POST",
+    headers: {
+      "accept": "application/vnd.github+json",
+      "authorization": "Bearer " + env.GITHUB_TOKEN,
+      "x-github-api-version": "2022-11-28",
+      "content-type": "application/json",
+      "user-agent": "Ronin-Shipping-Worker"
+    },
+    body: JSON.stringify({ ref: workflowRef, inputs: { chat_id: String(post.chat.id) } })
+  });
+  if (response.status !== 204) {
+    const detail = (await response.text()).slice(0, 300);
+    console.error("Shipping workflow dispatch failed", response.status, detail);
+    await sendText(env, post.chat.id, "تعذر بدء تجهيز الفيديو. تحقق من إعداد اتصال GitHub Actions.");
+    return true;
+  }
+  await sendText(env, post.chat.id, "🎬 وصل الطلب! جارٍ تجهيز فيديو الثنائيات…");
+  return true;
+}
+
 export async function processUpdate(update, env) {
   if (update.my_chat_member && isGroup(update.my_chat_member.chat)) {
     const change = update.my_chat_member;
@@ -1238,7 +1269,7 @@ export async function processUpdate(update, env) {
       await env.DB.prepare("UPDATE allowed_groups SET active=0, updated_at=CURRENT_TIMESTAMP WHERE chat_id=?").bind(change.chat.id).run();
     }
   }
-  if (update.message && update.message.chat && update.message.chat.type === "private") {
+  if (update.channel_post) await handleShippingChannelPost(env, update.channel_post);\n  if (update.message && update.message.chat && update.message.chat.type === "private") {
     await registerPrivateUser(env, update.message.from);
     const handledWhisper = await handlePrivateWhisper(env, update.message);
     if (!handledWhisper && (update.message.text || "").trim().split(/\s+/)[0] === "/start") await sendRoninWelcome(env, update.message.chat.id, false);
@@ -1259,7 +1290,7 @@ export default {
         await telegram(env, "setWebhook", {
           url: url.origin + WEBHOOK_PATH,
           secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-          allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member"],
+          allowed_updates: ["message", "edited_message", "channel_post", "callback_query", "my_chat_member"],
           drop_pending_updates: false
         });
         const webhook = await telegram(env, "getWebhookInfo", {});
