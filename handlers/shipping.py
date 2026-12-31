@@ -159,6 +159,7 @@ async def _build_and_send(callback: CallbackQuery, channel_id: int, initiator_id
                 audio_path=audio_path or None,
                 duration=config.shipping.duration_seconds,
                 fps=config.shipping.fps,
+                names={admin.user.id: admin.user.full_name for admin in admins},
             )
             await callback.bot.send_video(
                 chat_id=channel_id,
