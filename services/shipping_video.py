@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
-import subprocess
 from io import BytesIO
+import math
 from pathlib import Path
+import subprocess
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
