@@ -122,7 +122,7 @@ def render_shipping_video(
         raise FileNotFoundError(f"shipping audio not found: {audio_path}")
 
     names = names or {}
-    images = {user_id: _photo(data, i) for i, (user_id, data) in enumerate(photos.items())
+    images = {user_id: _photo(data, i) for i, (user_id, data) in enumerate(photos.items())}
     for a, b in pairs:
         images.setdefault(a, _photo(photos.get(a), a % 97))
         images.setdefault(b, _photo(photos.get(b), b % 97))
