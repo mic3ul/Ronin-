@@ -1269,7 +1269,8 @@ export async function processUpdate(update, env) {
       await env.DB.prepare("UPDATE allowed_groups SET active=0, updated_at=CURRENT_TIMESTAMP WHERE chat_id=?").bind(change.chat.id).run();
     }
   }
-  if (update.channel_post) await handleShippingChannelPost(env, update.channel_post);\n  if (update.message && update.message.chat && update.message.chat.type === "private") {
+  if (update.channel_post) await handleShippingChannelPost(env, update.channel_post);
+  if (update.message && update.message.chat && update.message.chat.type === "private") {
     await registerPrivateUser(env, update.message.from);
     const handledWhisper = await handlePrivateWhisper(env, update.message);
     if (!handledWhisper && (update.message.text || "").trim().split(/\s+/)[0] === "/start") await sendRoninWelcome(env, update.message.chat.id, false);
