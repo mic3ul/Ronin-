@@ -286,3 +286,13 @@ check_interval_seconds = 60
 # Only non-admin members at or above this reputation can react in discussion groups
 enabled = true
 rep_threshold = 50
+
+
+[shipping]
+# Enable the opt-in moderator shipping video game.
+enabled = true
+# Number of disjoint couples shown in one video (maximum 6).
+max_pairs = 4
+# The reference edit is square and about 39.77 seconds long.
+duration_seconds = 39.77
+fps = 24
