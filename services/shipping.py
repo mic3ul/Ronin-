@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from cachetools import TTLCache
 
+from config import config
 from db.database import ormar_config
 from db.models.shipping import ShippingInteraction, ShippingPair, ShippingProfile
 
@@ -35,6 +36,12 @@ async def set_profile(user_id: int, gender: str) -> ShippingProfile:
         return await ShippingProfile.objects.create(user_id=user_id, gender=gender, opted_in=True)
     await profile.update(gender=gender, opted_in=True)
     return profile
+
+
+async def opt_out(user_id: int) -> None:
+    profile = await ShippingProfile.objects.get_or_none(user_id=user_id)
+    if profile is not None:
+        await profile.update(opted_in=False)
 
 
 async def get_profile(user_id: int) -> ShippingProfile | None:
