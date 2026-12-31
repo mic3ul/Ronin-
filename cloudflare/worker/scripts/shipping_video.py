@@ -85,7 +85,6 @@ def make_card(a: dict, b: dict, pa: Image.Image, pb: Image.Image, output: Path):
     draw.text((SIZE // 2, 455), "×", font=font(30, True), fill=(255, 170, 220), anchor="mm")
     draw.text((SIZE // 2, 505), label(b), font=font(28, True), fill="white", anchor="mm",
               stroke_width=2, stroke_fill=(15, 8, 20))
-    draw.text((SIZE // 2, 555), "just for fun", font=font(14), fill=(185, 170, 195), anchor="mm")
     canvas.save(output, quality=92)
 
 
@@ -157,7 +156,7 @@ def main():
             body.extend(content)
             body.extend(b"\r\n")
         field("chat_id", chat_id)
-        field("caption", "💘 Ronin Shipping — ثنائيات عشوائية للمزاح فقط")
+        field("caption", "💘 Ronin Shipping")
         field("supports_streaming", "true")
         file_field("video", "ronin-shipping.mp4", video.read_bytes(), "video/mp4")
         body.extend(f"--{boundary}--\r\n".encode())
