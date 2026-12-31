@@ -13,7 +13,12 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import (
-    CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageReactionUpdated,
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    MessageReactionUpdated,
 )
 
 from config import config
@@ -54,6 +59,11 @@ async def set_shipping_gender(message: Message) -> None:
         return
     await shipping.set_profile(message.from_user.id, parts[1])
     await message.answer("تم تسجيل اختيارك. يمكنك الآن الظهور في فيديوهات الشحن إذا كنت مشرفاً في القناة.")
+
+
+@router.message_reaction()
+async def on_shipping_reaction(event: MessageReactionUpdated) -> None:
+    await shipping.observe_reaction(event)
 
 
 @router.channel_post(F.text.regexp(r"(?i)^\s*اربطني\s*$"))
