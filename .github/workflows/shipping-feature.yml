@@ -1,0 +1,28 @@
+name: Shipping feature checks
+
+on:
+  push:
+    branches:
+      - feature/shipping-video-generator
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  python-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install focused test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2" "ormar>=0.20" "databases>=0.7" "aiosqlite>=0.19" "sqlalchemy>=1.4.42,<2" "cachetools>=5" "pillow>=10" ruff
+      - name: Compile Python sources
+        run: python -m compileall -q bot.py config db handlers services tests
+      - name: Lint shipping changes
+        run: ruff check services/shipping.py services/shipping_video.py handlers/shipping.py db/models/shipping.py tests/test_shipping.py
+      - name: Test pair selection
+        run: python -m unittest discover -s tests -p "test_shipping.py" -v
