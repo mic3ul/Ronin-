@@ -240,6 +240,13 @@ class ReactionsConfig(BaseModel):
     rep_threshold: int = Field(default=50, ge=0)
 
 
+class ShippingConfig(BaseModel):
+    enabled: bool = True
+    max_pairs: int = Field(default=4, ge=1, le=6)
+    duration_seconds: float = Field(default=39.77, ge=10, le=60)
+    fps: int = Field(default=24, ge=12, le=30)
+
+
 class Config(BaseModel):
     bot: BotConfig = BotConfig()
     locale: LocaleConfig = LocaleConfig()
@@ -254,6 +261,7 @@ class Config(BaseModel):
     announcements: AnnouncementsConfig = AnnouncementsConfig()
     ml: MLConfig = MLConfig()
     reactions: ReactionsConfig = ReactionsConfig()
+    shipping: ShippingConfig = ShippingConfig()
 
 
 def get_config_path() -> Path:
