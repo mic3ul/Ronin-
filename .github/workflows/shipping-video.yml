@@ -22,6 +22,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Download shipping decoration PNGs
+        run: |
+          set -euo pipefail
+          mkdir -p assets/shipping-decor
+          for i in 1 2 3 4 5 6; do
+            curl --fail --location --silent --show-error \
+              "https://github.com/mic3ul/Ronin-/releases/download/shipping-decor-v1/decor-${i}.png" \
+              --output "assets/shipping-decor/decor-${i}.png"
+            test -s "assets/shipping-decor/decor-${i}.png"
+          done
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
