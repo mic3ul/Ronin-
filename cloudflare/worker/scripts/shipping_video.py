@@ -58,8 +58,9 @@ def load_font(size: int, serif: bool = False, bold: bool = False,
     """Use DejaVu for Latin, Noto Sans Arabic for mixed names, Nastaliq for poetry."""
     if arabic:
         if serif:
-            candidates = [
+            candidates = (["/usr/share/fonts/truetype/noto/NotoNastaliqUrdu-Bold.ttf"] if bold else []) + [
                 "/usr/share/fonts/truetype/noto/NotoNastaliqUrdu-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
                 "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
             ]
         else:
@@ -89,11 +90,11 @@ def load_font(size: int, serif: bool = False, bold: bool = False,
 
 
 def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
-                       fill=(250, 246, 239, 245), sans=False, serif=False):
+                       fill=(250, 246, 239, 245), sans=False, serif=False, bold=False):
     # Keep Latin and Arabic rendering paths separate. RAQM is only used for Arabic.
     has_arabic = any("\u0600" <= char <= "\u06ff" for char in text)
     size = max_size
-    font = load_font(size, arabic=has_arabic, sans=sans, serif=serif)
+    font = load_font(size, arabic=has_arabic, sans=sans, serif=serif, bold=bold)
     while size > min_size:
         if has_arabic:
             text_width = draw.textlength(text, font=font, direction="rtl", language="ar")
@@ -102,7 +103,7 @@ def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
         if text_width <= max_width:
             break
         size -= 1
-        font = load_font(size, arabic=has_arabic, sans=sans, serif=serif)
+        font = load_font(size, arabic=has_arabic, sans=sans, serif=serif, bold=bold)
     if has_arabic:
         draw.text(center, text, font=font, fill=fill, anchor="mm",
                   direction="rtl", language="ar",
@@ -231,10 +232,10 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     # No panel or background is drawn behind the poetry.
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 40), poem[0],
                        WIDTH - 92, max_size=37, min_size=23,
-                       fill=(255, 250, 244, 255), serif=True)
+                       fill=(255, 250, 244, 255), serif=True, bold=True)
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 42), poem[1],
                        WIDTH - 92, max_size=37, min_size=23,
-                       fill=(255, 250, 244, 255), serif=True)
+                       fill=(255, 250, 244, 255), serif=True, bold=True)
     draw_shipping_decorations(canvas, pair_number, local_time)
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
