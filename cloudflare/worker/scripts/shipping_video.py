@@ -67,12 +67,16 @@ def label(user: dict):
 
 
 def crop_zoom(image: Image.Image, size: int, zoom: float = 1.0):
+    return crop_to_box(image, size, size, zoom)
+
+
+def crop_to_box(image: Image.Image, width: int, height: int, zoom: float = 1.0):
     image = image.convert("RGB")
-    scale = max(size / image.width, size / image.height) * zoom
+    scale = max(width / image.width, height / image.height) * zoom
     image = image.resize((int(image.width * scale), int(image.height * scale)), Image.Resampling.LANCZOS)
-    x = max(0, (image.width - size) // 2)
-    y = max(0, (image.height - size) // 2)
-    return image.crop((x, y, x + size, y + size))
+    x = max(0, (image.width - width) // 2)
+    y = max(0, (image.height - height) // 2)
+    return image.crop((x, y, x + width, y + height))
 
 
 def parse_lrc(text: str):
@@ -136,8 +140,8 @@ def render_frame(a, b, pa, pb, lyric, lyric_age, lyric_remaining, local_time, ou
 
     margin, gap, panel_w, panel_h = 24, 12, 252, 318
     top = 82
-    left = crop_zoom(pa, panel_h, zoom)
-    right = crop_zoom(pb, panel_h, zoom)
+    left = crop_to_box(pa, panel_w, panel_h, zoom)
+    right = crop_to_box(pb, panel_w, panel_h, zoom)
     # Tall portrait panels, with restrained warm grading and soft edges.
     left = ImageEnhance.Color(left).enhance(0.78)
     right = ImageEnhance.Color(right).enhance(0.78)
