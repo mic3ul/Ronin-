@@ -89,12 +89,13 @@ def parse_lrc(text: str):
 
 
 def lyric_at(lyrics, seconds: float):
-    current = ""
-    for timestamp, line in lyrics:
+    current, started, ends = "", 0.0, 9999.0
+    for index, (timestamp, line) in enumerate(lyrics):
         if timestamp > seconds:
+            ends = timestamp
             break
-        current = line
-    return current
+        current, started = line, timestamp
+    return current, max(0.0, seconds - started), max(0.0, ends - seconds)
 
 
 def download_lyrics(url: str):
@@ -122,7 +123,7 @@ def fit_text(draw, text, font, max_width):
     return lines[:2]
 
 
-def render_frame(a, b, pa, pb, lyric, local_time, output):
+def render_frame(a, b, pa, pb, lyric, lyric_age, lyric_remaining, local_time, output):
     progress = local_time / SECONDS_PER_PAIR
     zoom = 1.015 + 0.035 * progress
     # A softly blurred, darkened blend gives the layout depth without a template-like frame.
@@ -162,7 +163,7 @@ def render_frame(a, b, pa, pb, lyric, local_time, output):
         lyric_font = load_font(19, serif=True)
         lines = fit_text(draw, lyric, lyric_font, 500)
         # Fade lyric in and out around the line change.
-        alpha = int(235 * min(1.0, local_time / 0.22, (SECONDS_PER_PAIR - local_time) / 0.22))
+        alpha = int(235 * max(0.0, min(1.0, lyric_age / 0.18, lyric_remaining / 0.18)))
         y = 548 - (len(lines) - 1) * 11
         for line in lines:
             draw.text((SIZE // 2 + 1, y + 2), line, font=lyric_font, fill=(0, 0, 0, int(alpha * 0.65)), anchor="mm")
@@ -202,9 +203,9 @@ def main():
             for frame in range(SECONDS_PER_PAIR * FPS):
                 local_time = frame / FPS
                 global_time = pair_index * SECONDS_PER_PAIR + local_time
-                lyric = lyric_at(lyrics, global_time)
-                render_frame(a, b, cached[a["id"]], cached[b["id"]], lyric, local_time,
-                             frames / f"frame_{frame_no:05d}.jpg")
+                lyric, lyric_age, lyric_remaining = lyric_at(lyrics, global_time)
+                render_frame(a, b, cached[a["id"]], cached[b["id"]], lyric, lyric_age,
+                             lyric_remaining, local_time, frames / f"frame_{frame_no:05d}.jpg")
                 frame_no += 1
 
         video = root / "shipping.mp4"
