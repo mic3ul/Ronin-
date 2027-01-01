@@ -12,8 +12,6 @@ import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
-from bidi.algorithm import get_display
-import arabic_reshaper
 
 API = "https://api.telegram.org/bot{}/{}"
 WIDTH, HEIGHT = 720, 1280
@@ -56,34 +54,36 @@ def get_photo(token: str, user: dict) -> Image.Image:
 
 
 def load_font(size: int, serif: bool = False, bold: bool = False):
-    # Noto Naskh Arabic includes Arabic glyphs; DejaVu remains a fallback.
-    names = [
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf" if serif
+    """Load a Unicode font with RAQM so Pillow shapes Arabic and applies RTL."""
+    candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
         else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
-    if bold:
-        names.reverse()
-    for name in names:
+    for name in candidates:
         if Path(name).exists():
-            return ImageFont.truetype(name, size)
-    return ImageFont.load_default()
-
-
-def shape_arabic(text: str) -> str:
-    return get_display(arabic_reshaper.reshape(text))
+            return ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.RAQM)
+    raise RuntimeError("No Arabic-capable font found; install fonts-noto-core.")
 
 
 def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
                        fill=(250, 246, 239, 245)):
-    shaped = shape_arabic(text)
+    # Let Pillow's RAQM/HarfBuzz stack handle shaping and bidirectional layout.
+    # Manually reshaping and then applying bidi can corrupt already-shaped text.
+    direction = "rtl" if any("\\u0600" <= char <= "\\u06ff" for char in text) else "ltr"
+    language = "ar" if direction == "rtl" else "en"
     size = max_size
     font = load_font(size)
-    while size > min_size and draw.textlength(shaped, font=font) > max_width:
+    while size > min_size and draw.textlength(
+        text, font=font, direction=direction, language=language
+    ) > max_width:
         size -= 1
         font = load_font(size)
-    draw.text(center, shaped, font=font, fill=fill, anchor="mm",
+    draw.text(center, text, font=font, fill=fill, anchor="mm",
+              direction=direction, language=language,
               stroke_width=1, stroke_fill=(0, 0, 0, 115))
 
 
