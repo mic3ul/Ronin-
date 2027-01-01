@@ -150,51 +150,42 @@ def draw_tracking(draw, position, text, font, fill, tracking=3):
 
 
 
-def make_heart_asset(size, color=(255, 112, 163, 235)):
-    asset = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(asset)
-    d.ellipse((size*.10, size*.08, size*.55, size*.53), fill=color)
-    d.ellipse((size*.45, size*.08, size*.90, size*.53), fill=color)
-    d.polygon([(size*.10,size*.31),(size*.90,size*.31),(size*.50,size*.94)], fill=color)
-    d.line([(size*.17,size*.28),(size*.27,size*.17)], fill=(255,255,255,125), width=max(1,size//24))
-    return asset
+def load_shipping_decorations(directory: Path):
+    assets = []
+    for index in range(1, 7):
+        path = directory / f"decor-{index}.png"
+        if not path.is_file():
+            raise RuntimeError(f"Shipping decoration is missing: {path}")
+        with Image.open(path) as source:
+            asset = source.convert("RGBA")
+        if asset.width < 2 or asset.height < 2 or asset.getchannel("A").getextrema()[1] == 0:
+            raise RuntimeError(f"Shipping decoration is empty or fully transparent: {path}")
+        assets.append(asset)
+    return assets
 
-def make_cupid_asset():
-    size = 112
-    asset = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(asset)
-    gold, pink, pale = (255,210,153,245), (255,190,211,245), (255,239,231,245)
-    d.polygon([(43,49),(10,25),(17,49),(5,61),(39,67)], fill=pink)
-    d.polygon([(69,49),(102,25),(95,49),(107,61),(73,67)], fill=pink)
-    d.ellipse((46,20,66,40), fill=pale)
-    for x,y in ((47,23),(54,18),(62,23)): d.ellipse((x-5,y-5,x+5,y+5), fill=gold)
-    d.ellipse((43,39,69,76), fill=pink)
-    d.line((49,58,33,78), fill=pale, width=5)
-    d.line((63,58,80,77), fill=pale, width=5)
-    d.arc((72,31,106,86), 255, 105, fill=gold, width=3)
-    d.line((78,59,108,46), fill=pale, width=3)
-    d.polygon([(108,46),(99,44),(103,53)], fill=gold)
-    return asset
 
-def paste_decor_asset(canvas, asset, center, angle=0):
-    if angle: asset = asset.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
-    canvas.alpha_composite(asset, (int(center[0]-asset.width/2), int(center[1]-asset.height/2)))
-
-def draw_shipping_decorations(canvas, pair_number, local_time):
+def draw_shipping_decorations(canvas, decor_assets, local_time):
     import math
-    drift = int(3 * math.sin(local_time * 2.2))
-    heart = make_heart_asset(34)
-    small = make_heart_asset(23, (255,205,220,225))
-    cupid = make_cupid_asset()
-    paste_decor_asset(canvas, heart, (48,126+drift), 8)
-    paste_decor_asset(canvas, small, (WIDTH-48,128-drift), -9)
-    paste_decor_asset(canvas, small, (48,HEIGHT-120-drift), 12)
-    paste_decor_asset(canvas, heart, (WIDTH-48,HEIGHT-120+drift), -7)
-    side = WIDTH-70 if pair_number % 2 else 70
-    cy = HEIGHT//2+170 if pair_number % 2 else HEIGHT//2-170
-    paste_decor_asset(canvas, cupid.resize((92,92), Image.Resampling.LANCZOS), (side,cy+drift), -5 if pair_number % 2 else 5)
+    # Six fixed anchors around the outer margins; only horizontal position oscillates.
+    anchors = [
+        (54, 158), (WIDTH - 54, 158),
+        (50, 410), (WIDTH - 50, 870),
+        (54, 1030), (WIDTH - 54, 1030),
+    ]
+    for index, (asset, anchor) in enumerate(zip(decor_assets, anchors)):
+        image = asset.copy()
+        image.thumbnail((88, 88), Image.Resampling.LANCZOS)
+        phase = index * (math.pi / 3.0)
+        drift = 6.0 * math.sin(local_time * 1.05 + phase)
+        center_x = anchor[0] + drift
+        center_y = anchor[1]
+        canvas.alpha_composite(
+            image,
+            (int(round(center_x - image.width / 2)),
+             int(round(center_y - image.height / 2))),
+        )
 
-def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
+def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem, decor_assets):
     progress = local_time / SECONDS_PER_PAIR
     zoom = 1.025 + 0.075 * progress
 
@@ -236,7 +227,7 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 42), poem[1],
                        WIDTH - 92, max_size=37, min_size=23,
                        fill=(255, 250, 244, 255), serif=True, bold=True)
-    draw_shipping_decorations(canvas, pair_number, local_time)
+    draw_shipping_decorations(canvas, decor_assets, local_time)
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
                WIDTH // 2 + 22, PANEL_HEIGHT + GAP // 2),
@@ -265,6 +256,8 @@ def main():
         print("Shipping video skipped: fewer than two non-bot channel administrators.")
         return
 
+    decor_assets = load_shipping_decorations(Path("assets/shipping-decor"))
+
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         frames = root / "frames"
@@ -284,7 +277,7 @@ def main():
             for frame in range(int(SECONDS_PER_PAIR * FPS)):
                 local_time = frame / FPS
                 current = render_frame(a, b, cached[a["id"]], cached[b["id"]],
-                                       pair_index + 1, local_time, poem)
+                                       pair_index + 1, local_time, poem, decor_assets)
                 if previous_frame is not None and frame < transition_frames:
                     blend = (frame + 1) / (transition_frames + 1)
                     current = Image.blend(previous_frame, current, blend)
