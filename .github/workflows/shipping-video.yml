@@ -32,4 +32,5 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           SHIPPING_CHAT_ID: ${{ inputs.chat_id }}
           SHIPPING_AUDIO_URL: ${{ secrets.SHIPPING_AUDIO_URL }}
+          SHIPPING_LYRICS_URL: ${{ secrets.SHIPPING_LYRICS_URL }}
         run: python cloudflare/worker/scripts/shipping_video.py
