@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
-"""Build a short square shipping montage from Telegram channel administrators."""
+"""Render an editorial-style Ronin shipping montage with optional LRC lyrics."""
 from __future__ import annotations
 
 import io
 import json
 import os
 import random
+import re
 import subprocess
 import tempfile
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 API = "https://api.telegram.org/bot{}/{}"
 SIZE = 576
 FPS = 12
 SECONDS_PER_PAIR = 4
+BG = (18, 17, 23)
+INK = (246, 239, 230)
+MUTED = (196, 184, 178)
+ACCENT = (220, 164, 177)
 
 
 def api(token: str, method: str, payload: dict | None = None):
     data = json.dumps(payload or {}).encode()
-    req = urllib.request.Request(
-        API.format(token, method), data=data,
-        headers={"Content-Type": "application/json"},
-    )
+    req = urllib.request.Request(API.format(token, method), data=data,
+        headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as response:
         result = json.loads(response.read())
     if not result.get("ok"):
@@ -37,55 +39,137 @@ def get_photo(token: str, user: dict) -> Image.Image:
     photos = api(token, "getUserProfilePhotos", {"user_id": user["id"], "limit": 1})
     if photos.get("total_count"):
         photo = photos["photos"][0][-1]
-        file_info = api(token, "getFile", {"file_id": photo["file_id"]})
-        url = "https://api.telegram.org/file/bot{}/{}".format(token, file_info["file_path"])
+        info = api(token, "getFile", {"file_id": photo["file_id"]})
+        url = "https://api.telegram.org/file/bot{}/{}".format(token, info["file_path"])
         with urllib.request.urlopen(url, timeout=30) as response:
             return Image.open(io.BytesIO(response.read())).convert("RGB")
-    return Image.new("RGB", (SIZE, SIZE), (48, 35, 58))
+    return Image.new("RGB", (SIZE, SIZE), (48, 42, 52))
 
 
-def font(size: int, bold: bool = False):
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-    ]
-    for candidate in candidates:
-        if Path(candidate).exists():
-            return ImageFont.truetype(candidate, size)
+def load_font(size: int, serif: bool = False, bold: bool = False):
+    names = []
+    if serif:
+        names += ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"]
+    else:
+        names += ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+    if bold:
+        names.reverse()
+    for name in names:
+        if Path(name).exists():
+            return ImageFont.truetype(name, size)
     return ImageFont.load_default()
 
 
-def cover(image: Image.Image, size: int):
+def label(user: dict):
+    return (user.get("first_name") or user.get("username") or "Unknown")[:22]
+
+
+def crop_zoom(image: Image.Image, size: int, zoom: float = 1.0):
     image = image.convert("RGB")
-    scale = max(size / image.width, size / image.height)
+    scale = max(size / image.width, size / image.height) * zoom
     image = image.resize((int(image.width * scale), int(image.height * scale)), Image.Resampling.LANCZOS)
-    x = (image.width - size) // 2
-    y = (image.height - size) // 2
+    x = max(0, (image.width - size) // 2)
+    y = max(0, (image.height - size) // 2)
     return image.crop((x, y, x + size, y + size))
 
 
-def label(user: dict):
-    return (user.get("first_name") or user.get("username") or "Unknown")[:24]
+def parse_lrc(text: str):
+    entries = []
+    pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)")
+    for line in text.splitlines():
+        match = pattern.match(line.strip())
+        if not match:
+            continue
+        mm, ss, fraction, lyric = match.groups()
+        frac = float("0." + (fraction or "0"))
+        entries.append((int(mm) * 60 + int(ss) + frac, lyric.strip()))
+    return sorted((t, line) for t, line in entries if line)
 
 
-def make_card(a: dict, b: dict, pa: Image.Image, pb: Image.Image, output: Path):
-    canvas = Image.new("RGB", (SIZE, SIZE), (13, 10, 20))
-    draw = ImageDraw.Draw(canvas)
-    left = cover(pa, 270)
-    right = cover(pb, 270)
-    canvas.paste(left, (12, 70))
-    canvas.paste(right, (294, 70))
-    draw.rounded_rectangle((12, 70, 282, 340), radius=18, outline=(245, 190, 225), width=3)
-    draw.rounded_rectangle((294, 70, 564, 340), radius=18, outline=(245, 190, 225), width=3)
-    draw.text((SIZE // 2, 215), "×", font=font(52, True), fill=(255, 225, 245), anchor="mm",
-              stroke_width=3, stroke_fill=(20, 10, 30))
-    draw.text((SIZE // 2, 30), "RONIN  •  SHIPPING", font=font(22, True), fill=(255, 210, 235), anchor="mm")
-    draw.text((SIZE // 2, 405), label(a), font=font(28, True), fill="white", anchor="mm",
-              stroke_width=2, stroke_fill=(15, 8, 20))
-    draw.text((SIZE // 2, 455), "×", font=font(30, True), fill=(255, 170, 220), anchor="mm")
-    draw.text((SIZE // 2, 505), label(b), font=font(28, True), fill="white", anchor="mm",
-              stroke_width=2, stroke_fill=(15, 8, 20))
-    canvas.save(output, quality=92)
+def lyric_at(lyrics, seconds: float):
+    current = ""
+    for timestamp, line in lyrics:
+        if timestamp > seconds:
+            break
+        current = line
+    return current
+
+
+def download_lyrics(url: str):
+    if not url:
+        return []
+    request = urllib.request.Request(url, headers={"User-Agent": "Ronin-Shipping/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        raw = response.read(256_000).decode("utf-8-sig")
+    return parse_lrc(raw)
+
+
+def fit_text(draw, text, font, max_width):
+    words = text.split()
+    lines, line = [], ""
+    for word in words:
+        candidate = (line + " " + word).strip()
+        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+            line = candidate
+        else:
+            if line:
+                lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines[:2]
+
+
+def render_frame(a, b, pa, pb, lyric, local_time, output):
+    progress = local_time / SECONDS_PER_PAIR
+    zoom = 1.015 + 0.035 * progress
+    # A softly blurred, darkened blend gives the layout depth without a template-like frame.
+    bg = crop_zoom(pa.resize((SIZE, SIZE)), SIZE, 1.0).filter(ImageFilter.GaussianBlur(30))
+    bg = ImageEnhance.Brightness(bg).enhance(0.28)
+    other = crop_zoom(pb.resize((SIZE, SIZE)), SIZE, 1.0).filter(ImageFilter.GaussianBlur(30))
+    bg = Image.blend(bg, other, 0.5)
+    canvas = bg.convert("RGBA")
+    draw = ImageDraw.Draw(canvas, "RGBA")
+
+    margin, gap, panel_w, panel_h = 24, 12, 252, 318
+    top = 82
+    left = crop_zoom(pa, panel_h, zoom)
+    right = crop_zoom(pb, panel_h, zoom)
+    # Tall portrait panels, with restrained warm grading and soft edges.
+    left = ImageEnhance.Color(left).enhance(0.78)
+    right = ImageEnhance.Color(right).enhance(0.78)
+    canvas.alpha_composite(left.convert("RGBA").resize((panel_w, panel_h)), (margin, top))
+    canvas.alpha_composite(right.convert("RGBA").resize((panel_w, panel_h)), (margin + panel_w + gap, top))
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    draw.rectangle((margin, top, margin + panel_w, top + panel_h), outline=(245, 229, 218, 105), width=1)
+    draw.rectangle((margin + panel_w + gap, top, margin * 2 + panel_w * 2 + gap, top + panel_h),
+                   outline=(245, 229, 218, 105), width=1)
+
+    # Fine editorial details rather than stickers or heavy effects.
+    small = load_font(13)
+    serif = load_font(29, serif=True)
+    name_font = load_font(20, serif=True)
+    draw.text((SIZE // 2, 34), "RONIN   /   A LITTLE STORY", font=small, fill=(*MUTED, 235), anchor="mm")
+    draw.line((220, 55, 356, 55), fill=(*ACCENT, 150), width=1)
+    draw.text((SIZE // 2, 430), label(a), font=name_font, fill=(*INK, 255), anchor="mm")
+    draw.text((SIZE // 2, 463), "and", font=load_font(13, serif=True), fill=(*ACCENT, 255), anchor="mm")
+    draw.text((SIZE // 2, 493), label(b), font=name_font, fill=(*INK, 255), anchor="mm")
+    draw.line((188, 523, 388, 523), fill=(245, 229, 218, 90), width=1)
+
+    if lyric:
+        lyric_font = load_font(19, serif=True)
+        lines = fit_text(draw, lyric, lyric_font, 500)
+        # Fade lyric in and out around the line change.
+        alpha = int(235 * min(1.0, local_time / 0.22, (SECONDS_PER_PAIR - local_time) / 0.22))
+        y = 548 - (len(lines) - 1) * 11
+        for line in lines:
+            draw.text((SIZE // 2 + 1, y + 2), line, font=lyric_font, fill=(0, 0, 0, int(alpha * 0.65)), anchor="mm")
+            draw.text((SIZE // 2, y), line, font=lyric_font, fill=(*INK, alpha), anchor="mm")
+            y += 22
+
+    canvas.convert("RGB").save(output, quality=90)
 
 
 def main():
@@ -100,6 +184,8 @@ def main():
     if not pairs:
         raise RuntimeError("Need at least two non-bot channel administrators.")
 
+    lyrics = download_lyrics(os.environ.get("SHIPPING_LYRICS_URL", "").strip())
+
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         frames = root / "frames"
@@ -109,23 +195,22 @@ def main():
             try:
                 cached[user["id"]] = get_photo(token, user)
             except Exception:
-                cached[user["id"]] = Image.new("RGB", (SIZE, SIZE), (48, 35, 58))
+                cached[user["id"]] = Image.new("RGB", (SIZE, SIZE), (48, 42, 52))
 
         frame_no = 0
         for pair_index, (a, b) in enumerate(pairs):
-            card = root / f"pair_{pair_index:02d}.jpg"
-            make_card(a, b, cached[a["id"]], cached[b["id"]], card)
-            image = Image.open(card).convert("RGB")
-            for _ in range(SECONDS_PER_PAIR * FPS):
-                image.save(frames / f"frame_{frame_no:05d}.jpg", quality=88)
+            for frame in range(SECONDS_PER_PAIR * FPS):
+                local_time = frame / FPS
+                global_time = pair_index * SECONDS_PER_PAIR + local_time
+                lyric = lyric_at(lyrics, global_time)
+                render_frame(a, b, cached[a["id"]], cached[b["id"]], lyric, local_time,
+                             frames / f"frame_{frame_no:05d}.jpg")
                 frame_no += 1
 
         video = root / "shipping.mp4"
-        subprocess.run([
-            "ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS),
-            "-i", str(frames / "frame_%05d.jpg"), "-c:v", "libx264",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video),
-        ], check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS),
+            "-i", str(frames / "frame_%05d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", str(video)], check=True)
 
         audio_url = os.environ.get("SHIPPING_AUDIO_URL", "").strip()
         if audio_url:
@@ -134,12 +219,10 @@ def main():
             with urllib.request.urlopen(request, timeout=60) as response:
                 audio_file.write_bytes(response.read())
             muxed = root / "shipping-with-audio.mp4"
-            subprocess.run([
-                "ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
-                "-stream_loop", "-1", "-i", str(audio_file), "-map", "0:v:0",
-                "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-                "-shortest", "-movflags", "+faststart", str(muxed),
-            ], check=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video),
+                "-stream_loop", "-1", "-i", str(audio_file), "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags",
+                "+faststart", str(muxed)], check=True)
             video = muxed
 
         boundary = "----RoninShippingBoundary"
@@ -160,10 +243,8 @@ def main():
         field("supports_streaming", "true")
         file_field("video", "ronin-shipping.mp4", video.read_bytes(), "video/mp4")
         body.extend(f"--{boundary}--\r\n".encode())
-        req = urllib.request.Request(
-            API.format(token, "sendVideo"), data=bytes(body),
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        )
+        req = urllib.request.Request(API.format(token, "sendVideo"), data=bytes(body),
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
         with urllib.request.urlopen(req, timeout=120) as response:
             result = json.loads(response.read())
         if not result.get("ok"):
