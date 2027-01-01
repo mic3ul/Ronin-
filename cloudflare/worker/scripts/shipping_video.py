@@ -103,11 +103,13 @@ def lyric_at(lyrics, seconds: float):
 
 
 def download_lyrics(url: str):
-    if not url:
-        return []
-    request = urllib.request.Request(url, headers={"User-Agent": "Ronin-Shipping/1.0"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        raw = response.read(256_000).decode("utf-8-sig")
+    if url:
+        request = urllib.request.Request(url, headers={"User-Agent": "Ronin-Shipping/1.0"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read(256_000).decode("utf-8-sig")
+    else:
+        lyrics_file = Path("cloudflare/worker/assets/shipping-lyrics.lrc")
+        raw = lyrics_file.read_text(encoding="utf-8-sig") if lyrics_file.exists() else ""
     return parse_lrc(raw)
 
 
