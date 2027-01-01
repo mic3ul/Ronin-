@@ -143,7 +143,6 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw = ImageDraw.Draw(canvas, "RGBA")
 
     micro = load_font(16, bold=True)
-    name_font = load_font(43, serif=True)
     pair_font = load_font(14, bold=True)
     credit_font = load_font(15)
 
@@ -153,20 +152,16 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
               fill=(255, 250, 244, 205), anchor="ra")
 
     # Names sit directly on the footage with a restrained shadow.
-    draw.text((WIDTH // 2 + 2, PANEL_HEIGHT - 142 + 2), label(a), font=name_font,
-              fill=(0, 0, 0, 145), anchor="mm")
-    draw.text((WIDTH // 2, PANEL_HEIGHT - 142), label(a), font=name_font,
-              fill=(*INK, 255), anchor="mm")
-    draw.text((WIDTH // 2 + 2, HEIGHT - 144 + 2), label(b), font=name_font,
-              fill=(0, 0, 0, 145), anchor="mm")
-    draw.text((WIDTH // 2, HEIGHT - 144), label(b), font=name_font,
-              fill=(*INK, 255), anchor="mm")
+    draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 142), label(a), WIDTH - 56,
+                       max_size=43, min_size=24)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
+                       max_size=43, min_size=24)
 
     # One supplied Arabic couplet accompanies each unique pair.
     draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 82), poem[0], WIDTH - 64)
     draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 46), poem[1], WIDTH - 64)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 82), poem[0], WIDTH - 64)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 46), poem[1], WIDTH - 64)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 106), poem[0], WIDTH - 64)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 70), poem[1], WIDTH - 64)
 
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
