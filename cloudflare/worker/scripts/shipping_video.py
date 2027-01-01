@@ -53,46 +53,57 @@ def get_photo(token: str, user: dict) -> Image.Image:
     return Image.new("RGB", (WIDTH, HEIGHT), (34, 32, 37))
 
 
-def load_font(size: int, serif: bool = False, bold: bool = False, arabic: bool = False):
-    """Load a script-appropriate font; DejaVu handles Latin, Noto handles Arabic."""
+def load_font(size: int, serif: bool = False, bold: bool = False,
+              arabic: bool = False, sans: bool = False):
+    """Use DejaVu for Latin, Noto Sans Arabic for mixed names, Naskh for poetry."""
     if arabic:
+        arabic_font = "NotoSansArabic" if sans else "NotoNaskhArabic"
         candidates = [
-            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold
-            else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf" if bold
-            else "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
-            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            f"/usr/share/fonts/truetype/noto/{arabic_font}-{'Bold' if bold else 'Regular'}.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         ]
+        layout = ImageFont.Layout.RAQM
     else:
         candidates = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
             else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
         ]
+        # Latin text does not need RAQM. BASIC avoids direction/language shaping
+        # changing otherwise ordinary English glyph rendering.
+        layout = ImageFont.Layout.BASIC
     for name in candidates:
         if Path(name).exists():
-            return ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.RAQM)
-    raise RuntimeError("No Arabic-capable font found; install fonts-noto-core.")
+            return ImageFont.truetype(name, size, layout_engine=layout)
+    raise RuntimeError("Required font is missing; install fonts-dejavu-core and fonts-noto-core.")
 
 
 def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
-                       fill=(250, 246, 239, 245)):
-    # Let Pillow's RAQM/HarfBuzz stack handle shaping and bidirectional layout.
-    # Manually reshaping and then applying bidi can corrupt already-shaped text.
+                       fill=(250, 246, 239, 245), sans=False):
+    # Keep Latin and Arabic rendering paths separate. RAQM is only used for Arabic.
     has_arabic = any("\u0600" <= char <= "\u06ff" for char in text)
-    direction = "rtl" if has_arabic else "ltr"
-    language = "ar" if has_arabic else "en"
     size = max_size
-    font = load_font(size, arabic=has_arabic)
-    while size > min_size and draw.textlength(
-        text, font=font, direction=direction, language=language
-    ) > max_width:
+    font = load_font(size, arabic=has_arabic, sans=sans)
+    while size > min_size:
+        if has_arabic:
+            text_width = draw.textlength(text, font=font, direction="rtl", language="ar")
+        else:
+            text_width = draw.textlength(text, font=font)
+        if text_width <= max_width:
+            break
         size -= 1
-        font = load_font(size, arabic=has_arabic)
-    draw.text(center, text, font=font, fill=fill, anchor="mm",
-              direction=direction, language=language,
-              stroke_width=1, stroke_fill=(0, 0, 0, 115))
+        font = load_font(size, arabic=has_arabic, sans=sans)
+    if has_arabic:
+        draw.text(center, text, font=font, fill=fill, anchor="mm",
+                  direction="rtl", language="ar",
+                  stroke_width=1, stroke_fill=(0, 0, 0, 115))
+    else:
+        draw.text(center, text, font=font, fill=fill, anchor="mm",
+                  stroke_width=1, stroke_fill=(0, 0, 0, 115))
 
 
 def label(user: dict):
@@ -161,9 +172,9 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
 
     # Names sit directly on the footage with a restrained shadow.
     draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 142), label(a), WIDTH - 56,
-                       max_size=43, min_size=24)
+                       max_size=43, min_size=24, sans=True)
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
-                       max_size=43, min_size=24)
+                       max_size=43, min_size=24, sans=True)
 
     # One supplied Arabic couplet accompanies each unique pair.
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 106), poem[0], WIDTH - 64)
