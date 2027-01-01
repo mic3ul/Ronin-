@@ -106,7 +106,7 @@ def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
     if has_arabic:
         draw.text(center, text, font=font, fill=fill, anchor="mm",
                   direction="rtl", language="ar",
-                  stroke_width=1, stroke_fill=(0, 0, 0, 115))
+                  stroke_width=4, stroke_fill=(0, 0, 0, 255))
     else:
         draw.text(center, text, font=font, fill=fill, anchor="mm",
                   stroke_width=1, stroke_fill=(0, 0, 0, 115))
@@ -149,58 +149,49 @@ def draw_tracking(draw, position, text, font, fill, tracking=3):
 
 
 
-def draw_shipping_decorations(draw, pair_number: int, local_time: float):
-    """Small edge-only hearts and Cupid-style bows; keep faces and poetry clear."""
-    rose = (255, 120, 166, 225)
-    pale = (255, 215, 226, 220)
-    gold = (255, 210, 160, 190)
+def make_heart_asset(size, color=(255, 112, 163, 235)):
+    asset = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(asset)
+    d.ellipse((size*.10, size*.08, size*.55, size*.53), fill=color)
+    d.ellipse((size*.45, size*.08, size*.90, size*.53), fill=color)
+    d.polygon([(size*.10,size*.31),(size*.90,size*.31),(size*.50,size*.94)], fill=color)
+    d.line([(size*.17,size*.28),(size*.27,size*.17)], fill=(255,255,255,125), width=max(1,size//24))
+    return asset
 
-    def heart(cx, cy, size, color):
-        r = size * 0.28
-        draw.ellipse((cx-size*0.48, cy-size*0.34, cx, cy+r), fill=color)
-        draw.ellipse((cx, cy-size*0.34, cx+size*0.48, cy+r), fill=color)
-        draw.polygon([(cx-size*0.48, cy-size*0.12),
-                      (cx+size*0.48, cy-size*0.12),
-                      (cx, cy+size*0.62)], fill=color)
+def make_cupid_asset():
+    size = 112
+    asset = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(asset)
+    gold, pink, pale = (255,210,153,245), (255,190,211,245), (255,239,231,245)
+    d.polygon([(43,49),(10,25),(17,49),(5,61),(39,67)], fill=pink)
+    d.polygon([(69,49),(102,25),(95,49),(107,61),(73,67)], fill=pink)
+    d.ellipse((46,20,66,40), fill=pale)
+    for x,y in ((47,23),(54,18),(62,23)): d.ellipse((x-5,y-5,x+5,y+5), fill=gold)
+    d.ellipse((43,39,69,76), fill=pink)
+    d.line((49,58,33,78), fill=pale, width=5)
+    d.line((63,58,80,77), fill=pale, width=5)
+    d.arc((72,31,106,86), 255, 105, fill=gold, width=3)
+    d.line((78,59,108,46), fill=pale, width=3)
+    d.polygon([(108,46),(99,44),(103,53)], fill=gold)
+    return asset
 
-    def cupid_arrow(x1, y1, x2, y2, color):
-        draw.line((x1, y1, x2, y2), fill=color, width=2)
-        dx, dy = x2-x1, y2-y1
-        length = max(1.0, (dx*dx+dy*dy) ** 0.5)
-        ux, uy = dx/length, dy/length
-        px, py = -uy, ux
-        draw.polygon([(x2, y2),
-                      (x2-ux*9+px*4, y2-uy*9+py*4),
-                      (x2-ux*9-px*4, y2-uy*9-py*4)], fill=color)
-        draw.line((x1-ux*5, y1-uy*5, x1+px*7, y1+py*7), fill=color, width=2)
-        draw.line((x1-ux*5, y1-uy*5, x1-px*7, y1-py*7), fill=color, width=2)
+def paste_decor_asset(canvas, asset, center, angle=0):
+    if angle: asset = asset.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    canvas.alpha_composite(asset, (int(center[0]-asset.width/2), int(center[1]-asset.height/2)))
 
-    # Four tiny hearts stay close to the frame edges.
-    heart(52, 116, 22, rose)
-    heart(WIDTH-52, 116, 22, pale)
-    heart(52, HEIGHT-108, 20, pale)
-    heart(WIDTH-52, HEIGHT-108, 20, rose)
-
-    # A compact bow-and-arrow motif on alternating sides for each pair.
-    if pair_number % 2:
-        x, y, direction = WIDTH-68, HEIGHT//2-170, -1
-    else:
-        x, y, direction = 68, HEIGHT//2+170, 1
-    draw.arc((x-18, y-24, x+18, y+24), start=270, end=90,
-             fill=gold, width=2)
-    cupid_arrow(x-2*direction, y, x+30*direction, y-12, pale)
-    heart(x+34*direction, y-22, 12, rose)
-
-    # Tiny winged Cupid silhouette beside the bow.
-    cx, cy = x, y + 42
-    draw.polygon([(cx-5, cy+1), (cx-25, cy-9), (cx-17, cy+10),
-                  (cx-5, cy+12)], fill=(255, 215, 226, 165))
-    draw.polygon([(cx+5, cy+1), (cx+25, cy-9), (cx+17, cy+10),
-                  (cx+5, cy+12)], fill=(255, 215, 226, 165))
-    draw.ellipse((cx-6, cy-15, cx+6, cy-3), fill=pale)
-    draw.ellipse((cx-7, cy-2, cx+7, cy+17), fill=rose)
-    draw.line((cx-3, cy+4, cx-15, cy-2), fill=gold, width=2)
-
+def draw_shipping_decorations(canvas, pair_number, local_time):
+    import math
+    drift = int(3 * math.sin(local_time * 2.2))
+    heart = make_heart_asset(34)
+    small = make_heart_asset(23, (255,205,220,225))
+    cupid = make_cupid_asset()
+    paste_decor_asset(canvas, heart, (48,126+drift), 8)
+    paste_decor_asset(canvas, small, (WIDTH-48,128-drift), -9)
+    paste_decor_asset(canvas, small, (48,HEIGHT-120-drift), 12)
+    paste_decor_asset(canvas, heart, (WIDTH-48,HEIGHT-120+drift), -7)
+    side = WIDTH-70 if pair_number % 2 else 70
+    cy = HEIGHT//2+170 if pair_number % 2 else HEIGHT//2-170
+    paste_decor_asset(canvas, cupid.resize((92,92), Image.Resampling.LANCZOS), (side,cy+drift), -5 if pair_number % 2 else 5)
 
 def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     progress = local_time / SECONDS_PER_PAIR
@@ -236,28 +227,15 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
                        max_size=43, min_size=24, sans=True)
 
-    # A translucent dark glass panel keeps Nastaliq readable over bright portraits.
-    poem_box = (34, HEIGHT // 2 - 112, WIDTH - 34, HEIGHT // 2 + 112)
-    shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    shadow_draw = ImageDraw.Draw(shadow)
-    shadow_draw.rounded_rectangle(
-        (poem_box[0]+3, poem_box[1]+5, poem_box[2]+3, poem_box[3]+5),
-        radius=24, fill=(0, 0, 0, 105))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow)
-    draw = ImageDraw.Draw(canvas, "RGBA")
-    draw.rounded_rectangle(poem_box, radius=24, fill=(16, 10, 19, 178),
-                           outline=(242, 139, 177, 155), width=2)
-
-    # Persian Nastaliq poetry, centered and separated from bright backgrounds.
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 38), poem[0],
-                       WIDTH - 104, max_size=34, min_size=22,
-                       fill=(255, 246, 239, 255), serif=True)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 38), poem[1],
-                       WIDTH - 104, max_size=34, min_size=22,
-                       fill=(255, 246, 239, 255), serif=True)
-
-    draw_shipping_decorations(draw, pair_number, local_time)
-
+    # Direct-on-footage Nastaliq: bold-looking glyphs with a solid black outline.
+    # No panel or background is drawn behind the poetry.
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 40), poem[0],
+                       WIDTH - 92, max_size=37, min_size=23,
+                       fill=(255, 250, 244, 255), serif=True)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 42), poem[1],
+                       WIDTH - 92, max_size=37, min_size=23,
+                       fill=(255, 250, 244, 255), serif=True)
+    draw_shipping_decorations(canvas, pair_number, local_time)
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
                WIDTH // 2 + 22, PANEL_HEIGHT + GAP // 2),
