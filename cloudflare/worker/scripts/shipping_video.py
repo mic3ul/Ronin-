@@ -191,6 +191,16 @@ def draw_shipping_decorations(draw, pair_number: int, local_time: float):
     cupid_arrow(x-2*direction, y, x+30*direction, y-12, pale)
     heart(x+34*direction, y-22, 12, rose)
 
+    # Tiny winged Cupid silhouette beside the bow.
+    cx, cy = x, y + 42
+    draw.polygon([(cx-5, cy+1), (cx-25, cy-9), (cx-17, cy+10),
+                  (cx-5, cy+12)], fill=(255, 215, 226, 165))
+    draw.polygon([(cx+5, cy+1), (cx+25, cy-9), (cx+17, cy+10),
+                  (cx+5, cy+12)], fill=(255, 215, 226, 165))
+    draw.ellipse((cx-6, cy-15, cx+6, cy-3), fill=pale)
+    draw.ellipse((cx-7, cy-2, cx+7, cy+17), fill=rose)
+    draw.line((cx-3, cy+4, cx-15, cy-2), fill=gold, width=2)
+
 
 def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     progress = local_time / SECONDS_PER_PAIR
