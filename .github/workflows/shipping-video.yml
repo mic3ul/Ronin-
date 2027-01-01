@@ -25,7 +25,7 @@ jobs:
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core fonts-hosny-amiri libraqm-dev libharfbuzz-dev libfribidi-dev
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core fonts-noto-extra libraqm-dev libharfbuzz-dev libfribidi-dev
           python -m pip install --disable-pip-version-check --no-cache-dir --force-reinstall Pillow
           python -c "from PIL import features; assert features.check('raqm'), 'Pillow RAQM support is required'"
       - name: Render and send shipping video
