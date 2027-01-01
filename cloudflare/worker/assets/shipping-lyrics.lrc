@@ -1,3 +1,4 @@
-# Add licensed or user-provided lyrics with timestamps.
-# Format: [mm:ss.xx] lyric line
-# Example: [00:12.40] lyric text
+# User-provided lyrics. Timestamps are initial estimates; adjust to the exact vocal onset if needed.
+[00:00.00] With a beautiful girl that I met made in Japan
+[00:05.80] That beauty of her face was beyond my wildest dreams
+[00:11.60] Like cherry blossoms blooming in the mountains in the early spring
