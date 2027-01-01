@@ -53,16 +53,23 @@ def get_photo(token: str, user: dict) -> Image.Image:
     return Image.new("RGB", (WIDTH, HEIGHT), (34, 32, 37))
 
 
-def load_font(size: int, serif: bool = False, bold: bool = False):
-    """Load a Unicode font with RAQM so Pillow shapes Arabic and applies RTL."""
-    candidates = [
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf" if bold
-        else "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold
-        else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
-        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
+def load_font(size: int, serif: bool = False, bold: bool = False, arabic: bool = False):
+    """Load a script-appropriate font; DejaVu handles Latin, Noto handles Arabic."""
+    if arabic:
+        candidates = [
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    else:
+        candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        ]
     for name in candidates:
         if Path(name).exists():
             return ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.RAQM)
@@ -73,15 +80,16 @@ def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
                        fill=(250, 246, 239, 245)):
     # Let Pillow's RAQM/HarfBuzz stack handle shaping and bidirectional layout.
     # Manually reshaping and then applying bidi can corrupt already-shaped text.
-    direction = "rtl" if any("\\u0600" <= char <= "\\u06ff" for char in text) else "ltr"
-    language = "ar" if direction == "rtl" else "en"
+    has_arabic = any("\u0600" <= char <= "\u06ff" for char in text)
+    direction = "rtl" if has_arabic else "ltr"
+    language = "ar" if has_arabic else "en"
     size = max_size
-    font = load_font(size)
+    font = load_font(size, arabic=has_arabic)
     while size > min_size and draw.textlength(
         text, font=font, direction=direction, language=language
     ) > max_width:
         size -= 1
-        font = load_font(size)
+        font = load_font(size, arabic=has_arabic)
     draw.text(center, text, font=font, fill=fill, anchor="mm",
               direction=direction, language=language,
               stroke_width=1, stroke_fill=(0, 0, 0, 115))
