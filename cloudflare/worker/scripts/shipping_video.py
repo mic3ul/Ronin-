@@ -1,27 +1,26 @@
 #!/usr/bin/env python3
-"""Render an editorial-style Ronin shipping montage with optional LRC lyrics."""
+"""Render a vertical, TikTok-style Ronin shipping edit."""
 from __future__ import annotations
 
 import io
 import json
 import os
 import random
-import re
 import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 API = "https://api.telegram.org/bot{}/{}"
-SIZE = 576
-FPS = 12
-SECONDS_PER_PAIR = 4
-BG = (18, 17, 23)
-INK = (246, 239, 230)
-MUTED = (196, 184, 178)
-ACCENT = (220, 164, 177)
+WIDTH, HEIGHT = 720, 1280
+FPS = 20
+SECONDS_PER_PAIR = 2.8
+GAP = 8
+PANEL_HEIGHT = (HEIGHT - GAP) // 2
+INK = (250, 246, 239)
+MUTED = (220, 211, 204)
 
 
 def api(token: str, method: str, payload: dict | None = None):
@@ -43,17 +42,20 @@ def get_photo(token: str, user: dict) -> Image.Image:
         url = "https://api.telegram.org/file/bot{}/{}".format(token, info["file_path"])
         with urllib.request.urlopen(url, timeout=30) as response:
             return Image.open(io.BytesIO(response.read())).convert("RGB")
-    return Image.new("RGB", (SIZE, SIZE), (48, 42, 52))
+    return Image.new("RGB", (WIDTH, HEIGHT), (34, 32, 37))
 
 
 def load_font(size: int, serif: bool = False, bold: bool = False):
-    names = []
     if serif:
-        names += ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-                  "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"]
+        names = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        ]
     else:
-        names += ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+        names = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
     if bold:
         names.reverse()
     for name in names:
@@ -66,117 +68,86 @@ def label(user: dict):
     return (user.get("first_name") or user.get("username") or "Unknown")[:22]
 
 
-def crop_zoom(image: Image.Image, size: int, zoom: float = 1.0):
-    return crop_to_box(image, size, size, zoom)
-
-
-def crop_to_box(image: Image.Image, width: int, height: int, zoom: float = 1.0):
+def crop_to_box(image: Image.Image, width: int, height: int, zoom: float = 1.0,
+                focus_x: float = 0.5, focus_y: float = 0.5):
     image = image.convert("RGB")
     scale = max(width / image.width, height / image.height) * zoom
-    image = image.resize((int(image.width * scale), int(image.height * scale)), Image.Resampling.LANCZOS)
-    x = max(0, (image.width - width) // 2)
-    y = max(0, (image.height - height) // 2)
+    image = image.resize((max(width, int(image.width * scale)),
+                          max(height, int(image.height * scale))), Image.Resampling.LANCZOS)
+    x = int((image.width - width) * max(0.0, min(1.0, focus_x)))
+    y = int((image.height - height) * max(0.0, min(1.0, focus_y)))
     return image.crop((x, y, x + width, y + height))
 
 
-def parse_lrc(text: str):
-    entries = []
-    pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)")
-    for line in text.splitlines():
-        match = pattern.match(line.strip())
-        if not match:
-            continue
-        mm, ss, fraction, lyric = match.groups()
-        frac = float("0." + (fraction or "0"))
-        entries.append((int(mm) * 60 + int(ss) + frac, lyric.strip()))
-    return sorted((t, line) for t, line in entries if line)
+def add_vertical_shade(image: Image.Image, top_alpha: int, bottom_alpha: int):
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    h = image.height
+    band = max(1, int(h * 0.28))
+    for y in range(band):
+        alpha = int(top_alpha * (1 - y / band))
+        draw.line((0, y, image.width, y), fill=(8, 7, 10, alpha))
+        alpha = int(bottom_alpha * (y / band))
+        draw.line((0, h - band + y, image.width, h - band + y),
+                  fill=(8, 7, 10, alpha))
+    return Image.alpha_composite(image.convert("RGBA"), overlay)
 
 
-def lyric_at(lyrics, seconds: float):
-    current, started, ends = "", 0.0, 9999.0
-    for index, (timestamp, line) in enumerate(lyrics):
-        if timestamp > seconds:
-            ends = timestamp
-            break
-        current, started = line, timestamp
-    return current, max(0.0, seconds - started), max(0.0, ends - seconds)
+def draw_tracking(draw, position, text, font, fill, tracking=3):
+    x, y = position
+    for char in text:
+        draw.text((x, y), char, font=font, fill=fill)
+        x += draw.textlength(char, font=font) + tracking
 
 
-def download_lyrics(url: str):
-    if url:
-        request = urllib.request.Request(url, headers={"User-Agent": "Ronin-Shipping/1.0"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            raw = response.read(256_000).decode("utf-8-sig")
-    else:
-        lyrics_file = Path("cloudflare/worker/assets/shipping-lyrics.lrc")
-        raw = lyrics_file.read_text(encoding="utf-8-sig") if lyrics_file.exists() else ""
-    return parse_lrc(raw)
-
-
-def fit_text(draw, text, font, max_width):
-    words = text.split()
-    lines, line = [], ""
-    for word in words:
-        candidate = (line + " " + word).strip()
-        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
-            line = candidate
-        else:
-            if line:
-                lines.append(line)
-            line = word
-    if line:
-        lines.append(line)
-    return lines[:2]
-
-
-def render_frame(a, b, pa, pb, lyric, lyric_age, lyric_remaining, local_time, output):
+def render_frame(a, b, photo_a, photo_b, pair_number, local_time):
     progress = local_time / SECONDS_PER_PAIR
-    zoom = 1.015 + 0.035 * progress
-    # A softly blurred, darkened blend gives the layout depth without a template-like frame.
-    bg = crop_zoom(pa.resize((SIZE, SIZE)), SIZE, 1.0).filter(ImageFilter.GaussianBlur(30))
-    bg = ImageEnhance.Brightness(bg).enhance(0.28)
-    other = crop_zoom(pb.resize((SIZE, SIZE)), SIZE, 1.0).filter(ImageFilter.GaussianBlur(30))
-    bg = Image.blend(bg, other, 0.5)
-    canvas = bg.convert("RGBA")
+    zoom = 1.025 + 0.075 * progress
+
+    top = crop_to_box(photo_a, WIDTH, PANEL_HEIGHT, zoom,
+                      0.46 + 0.06 * progress, 0.43 + 0.08 * progress)
+    bottom = crop_to_box(photo_b, WIDTH, PANEL_HEIGHT, zoom,
+                         0.54 - 0.06 * progress, 0.56 - 0.08 * progress)
+
+    # Natural contrast and restrained colour: keep the real profile photos as the focus.
+    top = ImageEnhance.Color(ImageEnhance.Contrast(top).enhance(1.06)).enhance(1.08)
+    bottom = ImageEnhance.Color(ImageEnhance.Contrast(bottom).enhance(1.06)).enhance(1.08)
+
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (10, 9, 12))
+    canvas.paste(top, (0, 0))
+    canvas.paste(bottom, (0, PANEL_HEIGHT + GAP))
+    canvas = add_vertical_shade(canvas, 105, 178)
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    margin, gap, panel_w, panel_h = 24, 12, 252, 318
-    top = 82
-    left = crop_to_box(pa, panel_w, panel_h, zoom)
-    right = crop_to_box(pb, panel_w, panel_h, zoom)
-    # Tall portrait panels, with restrained warm grading and soft edges.
-    left = ImageEnhance.Color(left).enhance(0.78)
-    right = ImageEnhance.Color(right).enhance(0.78)
-    canvas.alpha_composite(left.convert("RGBA").resize((panel_w, panel_h)), (margin, top))
-    canvas.alpha_composite(right.convert("RGBA").resize((panel_w, panel_h)), (margin + panel_w + gap, top))
-    draw = ImageDraw.Draw(canvas, "RGBA")
-    draw.rectangle((margin, top, margin + panel_w, top + panel_h), outline=(245, 229, 218, 105), width=1)
-    draw.rectangle((margin + panel_w + gap, top, margin * 2 + panel_w * 2 + gap, top + panel_h),
-                   outline=(245, 229, 218, 105), width=1)
+    micro = load_font(16, bold=True)
+    name_font = load_font(48, serif=True)
+    pair_font = load_font(14, bold=True)
+    credit_font = load_font(15)
 
-    # Fine editorial details rather than stickers or heavy effects.
-    small = load_font(13)
-    serif = load_font(29, serif=True)
-    name_font = load_font(20, serif=True)
-    draw.text((SIZE // 2, 34), "RONIN   /   A LITTLE STORY", font=small, fill=(*MUTED, 235), anchor="mm")
-    draw.line((220, 55, 356, 55), fill=(*ACCENT, 150), width=1)
-    draw.text((SIZE // 2, 430), label(a), font=name_font, fill=(*INK, 255), anchor="mm")
-    draw.text((SIZE // 2, 463), "and", font=load_font(13, serif=True), fill=(*ACCENT, 255), anchor="mm")
-    draw.text((SIZE // 2, 493), label(b), font=name_font, fill=(*INK, 255), anchor="mm")
-    draw.line((188, 523, 388, 523), fill=(245, 229, 218, 90), width=1)
+    # Minimal edit metadata, tucked into the image rather than boxed UI.
+    draw_tracking(draw, (34, 34), "RONIN", micro, (255, 250, 244, 235), 4)
+    draw.text((WIDTH - 34, 39), f"{pair_number:02d}", font=pair_font,
+              fill=(255, 250, 244, 205), anchor="ra")
 
-    if lyric:
-        lyric_font = load_font(19, serif=True)
-        lines = fit_text(draw, lyric, lyric_font, 500)
-        # Fade lyric in and out around the line change.
-        alpha = int(235 * max(0.0, min(1.0, lyric_age / 0.18, lyric_remaining / 0.18)))
-        y = 548 - (len(lines) - 1) * 11
-        for line in lines:
-            draw.text((SIZE // 2 + 1, y + 2), line, font=lyric_font, fill=(0, 0, 0, int(alpha * 0.65)), anchor="mm")
-            draw.text((SIZE // 2, y), line, font=lyric_font, fill=(*INK, alpha), anchor="mm")
-            y += 22
+    # Names sit directly on the footage with a restrained shadow.
+    draw.text((WIDTH // 2 + 2, PANEL_HEIGHT - 82 + 2), label(a), font=name_font,
+              fill=(0, 0, 0, 145), anchor="mm")
+    draw.text((WIDTH // 2, PANEL_HEIGHT - 82), label(a), font=name_font,
+              fill=(*INK, 255), anchor="mm")
+    draw.text((WIDTH // 2 + 2, HEIGHT - 106 + 2), label(b), font=name_font,
+              fill=(0, 0, 0, 145), anchor="mm")
+    draw.text((WIDTH // 2, HEIGHT - 106), label(b), font=name_font,
+              fill=(*INK, 255), anchor="mm")
 
-    canvas.convert("RGB").save(output, quality=90)
+    # A clean cut line between the two portraits.
+    draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
+               WIDTH // 2 + 22, PANEL_HEIGHT + GAP // 2),
+              fill=(250, 246, 239, 220), width=2)
+
+    # Small, consistent creator credit at the bottom edge.
+    draw.text((WIDTH - 30, HEIGHT - 28), "by weirdo | qais", font=credit_font,
+              fill=(235, 228, 220, 220), anchor="rs")
+    return canvas.convert("RGB")
 
 
 def main():
@@ -191,8 +162,6 @@ def main():
     if not pairs:
         raise RuntimeError("Need at least two non-bot channel administrators.")
 
-    lyrics = download_lyrics(os.environ.get("SHIPPING_LYRICS_URL", "").strip())
-
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         frames = root / "frames"
@@ -202,22 +171,28 @@ def main():
             try:
                 cached[user["id"]] = get_photo(token, user)
             except Exception:
-                cached[user["id"]] = Image.new("RGB", (SIZE, SIZE), (48, 42, 52))
+                cached[user["id"]] = Image.new("RGB", (WIDTH, HEIGHT), (34, 32, 37))
 
         frame_no = 0
+        previous_frame = None
+        transition_frames = 5
         for pair_index, (a, b) in enumerate(pairs):
-            for frame in range(SECONDS_PER_PAIR * FPS):
+            for frame in range(int(SECONDS_PER_PAIR * FPS)):
                 local_time = frame / FPS
-                global_time = pair_index * SECONDS_PER_PAIR + local_time
-                lyric, lyric_age, lyric_remaining = lyric_at(lyrics, global_time)
-                render_frame(a, b, cached[a["id"]], cached[b["id"]], lyric, lyric_age,
-                             lyric_remaining, local_time, frames / f"frame_{frame_no:05d}.jpg")
+                current = render_frame(a, b, cached[a["id"]], cached[b["id"]],
+                                       pair_index + 1, local_time)
+                if previous_frame is not None and frame < transition_frames:
+                    blend = (frame + 1) / (transition_frames + 1)
+                    current = Image.blend(previous_frame, current, blend)
+                current.save(frames / f"frame_{frame_no:05d}.jpg", quality=91)
+                previous_frame = current
                 frame_no += 1
 
         video = root / "shipping.mp4"
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS),
-            "-i", str(frames / "frame_%05d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", str(video)], check=True)
+            "-i", str(frames / "frame_%05d.jpg"), "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-vf", "setsar=1", str(video)], check=True)
 
         audio_url = os.environ.get("SHIPPING_AUDIO_URL", "").strip()
         if audio_url:
