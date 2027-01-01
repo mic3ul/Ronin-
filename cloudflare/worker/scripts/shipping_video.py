@@ -57,13 +57,20 @@ def load_font(size: int, serif: bool = False, bold: bool = False,
               arabic: bool = False, sans: bool = False):
     """Use DejaVu for Latin, Noto Sans Arabic for mixed names, Naskh for poetry."""
     if arabic:
-        arabic_font = "NotoSansArabic" if sans else "NotoNaskhArabic"
-        candidates = [
-            f"/usr/share/fonts/truetype/noto/{arabic_font}-{'Bold' if bold else 'Regular'}.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ]
+        if serif:
+            candidates = [
+                "/usr/share/fonts/truetype/fonts-hosny-amiri/Amiri-Regular.ttf",
+                "/usr/share/fonts/truetype/amiri/Amiri-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            ]
+        else:
+            arabic_font = "NotoSansArabic" if sans else "NotoNaskhArabic"
+            candidates = [
+                f"/usr/share/fonts/truetype/noto/{arabic_font}-{'Bold' if bold else 'Regular'}.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            ]
         layout = ImageFont.Layout.RAQM
     else:
         candidates = [
@@ -83,11 +90,11 @@ def load_font(size: int, serif: bool = False, bold: bool = False,
 
 
 def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
-                       fill=(250, 246, 239, 245), sans=False):
+                       fill=(250, 246, 239, 245), sans=False, serif=False):
     # Keep Latin and Arabic rendering paths separate. RAQM is only used for Arabic.
     has_arabic = any("\u0600" <= char <= "\u06ff" for char in text)
     size = max_size
-    font = load_font(size, arabic=has_arabic, sans=sans)
+    font = load_font(size, arabic=has_arabic, sans=sans, serif=serif)
     while size > min_size:
         if has_arabic:
             text_width = draw.textlength(text, font=font, direction="rtl", language="ar")
@@ -96,7 +103,7 @@ def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
         if text_width <= max_width:
             break
         size -= 1
-        font = load_font(size, arabic=has_arabic, sans=sans)
+        font = load_font(size, arabic=has_arabic, sans=sans, serif=serif)
     if has_arabic:
         draw.text(center, text, font=font, fill=fill, anchor="mm",
                   direction="rtl", language="ar",
@@ -146,10 +153,10 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     progress = local_time / SECONDS_PER_PAIR
     zoom = 1.025 + 0.075 * progress
 
-    top = crop_to_box(photo_a, WIDTH, PANEL_HEIGHT, zoom,
-                      0.46 + 0.06 * progress, 0.43 + 0.08 * progress)
-    bottom = crop_to_box(photo_b, WIDTH, PANEL_HEIGHT, zoom,
-                         0.54 - 0.06 * progress, 0.56 - 0.08 * progress)
+    # Keep each portrait locked to a fixed center while the zoom advances.
+    # This preserves the zoom effect without lateral drift or shake.
+    top = crop_to_box(photo_a, WIDTH, PANEL_HEIGHT, zoom, 0.5, 0.5)
+    bottom = crop_to_box(photo_b, WIDTH, PANEL_HEIGHT, zoom, 0.5, 0.5)
 
     # Natural contrast and restrained colour: keep the real profile photos as the focus.
     top = ImageEnhance.Color(ImageEnhance.Contrast(top).enhance(1.06)).enhance(1.08)
@@ -176,9 +183,11 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
                        max_size=43, min_size=24, sans=True)
 
-    # One supplied Arabic couplet accompanies each unique pair.
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 106), poem[0], WIDTH - 64)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 70), poem[1], WIDTH - 64)
+    # Elegant Amiri poetry, centered across the middle of the full frame.
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 23), poem[0],
+                       WIDTH - 72, max_size=39, min_size=25, serif=True)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 23), poem[1],
+                       WIDTH - 72, max_size=39, min_size=25, serif=True)
 
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
