@@ -1247,7 +1247,7 @@ async function handleShippingChannelPost(env, post) {
     await sendText(env, post.chat.id, "تعذر بدء تجهيز الفيديو. تحقق من إعداد اتصال GitHub Actions.");
     return true;
   }
-  await sendText(env, post.chat.id, "🎬 وصل الطلب! جارٍ تجهيز فيديو الثنائيات…");
+  await sendText(env, post.chat.id, "جارٍ تجهيز فيديو الثنائيات للمشرفين");
   return true;
 }
 
