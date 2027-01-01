@@ -180,12 +180,14 @@ def main():
     people = [x["user"] for x in admins if x.get("user") and not x["user"].get("is_bot")
               and x["user"]["id"] != me["id"]]
     random.SystemRandom().shuffle(people)
-    if len(people) < 12:
-        raise RuntimeError(
-            f"Six unique pairs need 12 non-bot channel administrators; found {len(people)}."
-        )
-    people = people[:12]
+    # Use every available administrator at most once, up to six complete pairs.
+    # An odd final administrator is left out rather than duplicated.
+    pair_count = min(len(POEMS), len(people) // 2)
+    people = people[:pair_count * 2]
     pairs = list(zip(people[::2], people[1::2]))
+    if not pairs:
+        print("Shipping video skipped: fewer than two non-bot channel administrators.")
+        return
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
