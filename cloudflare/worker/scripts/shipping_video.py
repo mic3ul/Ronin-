@@ -55,12 +55,11 @@ def get_photo(token: str, user: dict) -> Image.Image:
 
 def load_font(size: int, serif: bool = False, bold: bool = False,
               arabic: bool = False, sans: bool = False):
-    """Use DejaVu for Latin, Noto Sans Arabic for mixed names, Naskh for poetry."""
+    """Use DejaVu for Latin, Noto Sans Arabic for mixed names, Nastaliq for poetry."""
     if arabic:
         if serif:
             candidates = [
-                "/usr/share/fonts/truetype/fonts-hosny-amiri/Amiri-Regular.ttf",
-                "/usr/share/fonts/truetype/amiri/Amiri-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoNastaliqUrdu-Regular.ttf",
                 "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
             ]
         else:
@@ -183,11 +182,11 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
                        max_size=43, min_size=24, sans=True)
 
-    # Elegant Amiri poetry, centered across the middle of the full frame.
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 23), poem[0],
-                       WIDTH - 72, max_size=39, min_size=25, serif=True)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 23), poem[1],
-                       WIDTH - 72, max_size=39, min_size=25, serif=True)
+    # Persian Nastaliq poetry, centered with extra vertical breathing room.
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 36), poem[0],
+                       WIDTH - 72, max_size=34, min_size=22, serif=True)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 36), poem[1],
+                       WIDTH - 72, max_size=34, min_size=22, serif=True)
 
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
