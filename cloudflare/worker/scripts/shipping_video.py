@@ -148,6 +148,50 @@ def draw_tracking(draw, position, text, font, fill, tracking=3):
         x += draw.textlength(char, font=font) + tracking
 
 
+
+def draw_shipping_decorations(draw, pair_number: int, local_time: float):
+    """Small edge-only hearts and Cupid-style bows; keep faces and poetry clear."""
+    rose = (255, 120, 166, 225)
+    pale = (255, 215, 226, 220)
+    gold = (255, 210, 160, 190)
+
+    def heart(cx, cy, size, color):
+        r = size * 0.28
+        draw.ellipse((cx-size*0.48, cy-size*0.34, cx, cy+r), fill=color)
+        draw.ellipse((cx, cy-size*0.34, cx+size*0.48, cy+r), fill=color)
+        draw.polygon([(cx-size*0.48, cy-size*0.12),
+                      (cx+size*0.48, cy-size*0.12),
+                      (cx, cy+size*0.62)], fill=color)
+
+    def cupid_arrow(x1, y1, x2, y2, color):
+        draw.line((x1, y1, x2, y2), fill=color, width=2)
+        dx, dy = x2-x1, y2-y1
+        length = max(1.0, (dx*dx+dy*dy) ** 0.5)
+        ux, uy = dx/length, dy/length
+        px, py = -uy, ux
+        draw.polygon([(x2, y2),
+                      (x2-ux*9+px*4, y2-uy*9+py*4),
+                      (x2-ux*9-px*4, y2-uy*9-py*4)], fill=color)
+        draw.line((x1-ux*5, y1-uy*5, x1+px*7, y1+py*7), fill=color, width=2)
+        draw.line((x1-ux*5, y1-uy*5, x1-px*7, y1-py*7), fill=color, width=2)
+
+    # Four tiny hearts stay close to the frame edges.
+    heart(52, 116, 22, rose)
+    heart(WIDTH-52, 116, 22, pale)
+    heart(52, HEIGHT-108, 20, pale)
+    heart(WIDTH-52, HEIGHT-108, 20, rose)
+
+    # A compact bow-and-arrow motif on alternating sides for each pair.
+    if pair_number % 2:
+        x, y, direction = WIDTH-68, HEIGHT//2-170, -1
+    else:
+        x, y, direction = 68, HEIGHT//2+170, 1
+    draw.arc((x-18, y-24, x+18, y+24), start=270, end=90,
+             fill=gold, width=2)
+    cupid_arrow(x-2*direction, y, x+30*direction, y-12, pale)
+    heart(x+34*direction, y-22, 12, rose)
+
+
 def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     progress = local_time / SECONDS_PER_PAIR
     zoom = 1.025 + 0.075 * progress
@@ -182,11 +226,27 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 144), label(b), WIDTH - 56,
                        max_size=43, min_size=24, sans=True)
 
-    # Persian Nastaliq poetry, centered with extra vertical breathing room.
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 36), poem[0],
-                       WIDTH - 72, max_size=34, min_size=22, serif=True)
-    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 36), poem[1],
-                       WIDTH - 72, max_size=34, min_size=22, serif=True)
+    # A translucent dark glass panel keeps Nastaliq readable over bright portraits.
+    poem_box = (34, HEIGHT // 2 - 112, WIDTH - 34, HEIGHT // 2 + 112)
+    shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle(
+        (poem_box[0]+3, poem_box[1]+5, poem_box[2]+3, poem_box[3]+5),
+        radius=24, fill=(0, 0, 0, 105))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow)
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    draw.rounded_rectangle(poem_box, radius=24, fill=(16, 10, 19, 178),
+                           outline=(242, 139, 177, 155), width=2)
+
+    # Persian Nastaliq poetry, centered and separated from bright backgrounds.
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 - 38), poem[0],
+                       WIDTH - 104, max_size=34, min_size=22,
+                       fill=(255, 246, 239, 255), serif=True)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT // 2 + 38), poem[1],
+                       WIDTH - 104, max_size=34, min_size=22,
+                       fill=(255, 246, 239, 255), serif=True)
+
+    draw_shipping_decorations(draw, pair_number, local_time)
 
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
