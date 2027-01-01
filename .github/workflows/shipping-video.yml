@@ -25,8 +25,8 @@ jobs:
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
-          python -m pip install --disable-pip-version-check Pillow
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core
+          python -m pip install --disable-pip-version-check Pillow arabic-reshaper python-bidi
       - name: Render and send shipping video
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
