@@ -158,8 +158,6 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
                        max_size=43, min_size=24)
 
     # One supplied Arabic couplet accompanies each unique pair.
-    draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 82), poem[0], WIDTH - 64)
-    draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 46), poem[1], WIDTH - 64)
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 106), poem[0], WIDTH - 64)
     draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 70), poem[1], WIDTH - 64)
 
