@@ -12,15 +12,25 @@ import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from bidi.algorithm import get_display
+import arabic_reshaper
 
 API = "https://api.telegram.org/bot{}/{}"
 WIDTH, HEIGHT = 720, 1280
 FPS = 20
-SECONDS_PER_PAIR = 2.8
+SECONDS_PER_PAIR = 4.2
 GAP = 8
 PANEL_HEIGHT = (HEIGHT - GAP) // 2
 INK = (250, 246, 239)
 MUTED = (220, 211, 204)
+POEMS = [
+    ("ولِمَن أضاءَ بِطَلَّةٍ أيّامِي", "فالحُبُّ في عَينَيهِ بَعضُ غَرامِي"),
+    ("ولِمَن أُديرُ إِليهِ أَشرِعَةَ الرِّضا", "فَيَصيرُ مَرسى الرّوحِ بَعدَ هُيامِي"),
+    ("ولِصاحبي نَبعُ الصَّفاءِ إذا التَقَتْ", "خُطُواتُنا في النّورِ والظَّلْماءِ"),
+    ("ولِغائبٍ سَكَنَ الضُّلوعَ بِصَمتِهِ", "يَبقَى نِداءُ الشَّوقِ خَلفَ كَلامِي"),
+    ("ولِمن تَقاسَمَ ضِحْكَتي وَمَرارَتي", "شُكرُ الفُؤادِ، وَعِطرُ كُلِّ إِخاءِ"),
+    ("لَقَدْ كَتَمْتُ الْهَوَى حَتَّى تَهَيَّمَنِي", "لَا أَسْتَطِيعُ لِهَذَا الْحُبِّ كِتْمَانَا"),
+]
 
 
 def api(token: str, method: str, payload: dict | None = None):
@@ -46,22 +56,35 @@ def get_photo(token: str, user: dict) -> Image.Image:
 
 
 def load_font(size: int, serif: bool = False, bold: bool = False):
-    if serif:
-        names = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-        ]
-    else:
-        names = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        ]
+    # Noto Naskh Arabic includes Arabic glyphs; DejaVu remains a fallback.
+    names = [
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf" if serif
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
     if bold:
         names.reverse()
     for name in names:
         if Path(name).exists():
             return ImageFont.truetype(name, size)
     return ImageFont.load_default()
+
+
+def shape_arabic(text: str) -> str:
+    return get_display(arabic_reshaper.reshape(text))
+
+
+def draw_arabic_center(draw, center, text, max_width, max_size=35, min_size=20,
+                       fill=(250, 246, 239, 245)):
+    shaped = shape_arabic(text)
+    size = max_size
+    font = load_font(size)
+    while size > min_size and draw.textlength(shaped, font=font) > max_width:
+        size -= 1
+        font = load_font(size)
+    draw.text(center, shaped, font=font, fill=fill, anchor="mm",
+              stroke_width=1, stroke_fill=(0, 0, 0, 115))
 
 
 def label(user: dict):
@@ -100,7 +123,7 @@ def draw_tracking(draw, position, text, font, fill, tracking=3):
         x += draw.textlength(char, font=font) + tracking
 
 
-def render_frame(a, b, photo_a, photo_b, pair_number, local_time):
+def render_frame(a, b, photo_a, photo_b, pair_number, local_time, poem):
     progress = local_time / SECONDS_PER_PAIR
     zoom = 1.025 + 0.075 * progress
 
@@ -120,7 +143,7 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time):
     draw = ImageDraw.Draw(canvas, "RGBA")
 
     micro = load_font(16, bold=True)
-    name_font = load_font(48, serif=True)
+    name_font = load_font(43, serif=True)
     pair_font = load_font(14, bold=True)
     credit_font = load_font(15)
 
@@ -130,14 +153,20 @@ def render_frame(a, b, photo_a, photo_b, pair_number, local_time):
               fill=(255, 250, 244, 205), anchor="ra")
 
     # Names sit directly on the footage with a restrained shadow.
-    draw.text((WIDTH // 2 + 2, PANEL_HEIGHT - 82 + 2), label(a), font=name_font,
+    draw.text((WIDTH // 2 + 2, PANEL_HEIGHT - 142 + 2), label(a), font=name_font,
               fill=(0, 0, 0, 145), anchor="mm")
-    draw.text((WIDTH // 2, PANEL_HEIGHT - 82), label(a), font=name_font,
+    draw.text((WIDTH // 2, PANEL_HEIGHT - 142), label(a), font=name_font,
               fill=(*INK, 255), anchor="mm")
-    draw.text((WIDTH // 2 + 2, HEIGHT - 106 + 2), label(b), font=name_font,
+    draw.text((WIDTH // 2 + 2, HEIGHT - 144 + 2), label(b), font=name_font,
               fill=(0, 0, 0, 145), anchor="mm")
-    draw.text((WIDTH // 2, HEIGHT - 106), label(b), font=name_font,
+    draw.text((WIDTH // 2, HEIGHT - 144), label(b), font=name_font,
               fill=(*INK, 255), anchor="mm")
+
+    # One supplied Arabic couplet accompanies each unique pair.
+    draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 82), poem[0], WIDTH - 64)
+    draw_arabic_center(draw, (WIDTH // 2, PANEL_HEIGHT - 46), poem[1], WIDTH - 64)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 82), poem[0], WIDTH - 64)
+    draw_arabic_center(draw, (WIDTH // 2, HEIGHT - 46), poem[1], WIDTH - 64)
 
     # A clean cut line between the two portraits.
     draw.line((WIDTH // 2 - 22, PANEL_HEIGHT + GAP // 2,
@@ -158,9 +187,12 @@ def main():
     people = [x["user"] for x in admins if x.get("user") and not x["user"].get("is_bot")
               and x["user"]["id"] != me["id"]]
     random.SystemRandom().shuffle(people)
+    if len(people) < 12:
+        raise RuntimeError(
+            f"Six unique pairs need 12 non-bot channel administrators; found {len(people)}."
+        )
+    people = people[:12]
     pairs = list(zip(people[::2], people[1::2]))
-    if not pairs:
-        raise RuntimeError("Need at least two non-bot channel administrators.")
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -177,10 +209,11 @@ def main():
         previous_frame = None
         transition_frames = 5
         for pair_index, (a, b) in enumerate(pairs):
+            poem = POEMS[pair_index]
             for frame in range(int(SECONDS_PER_PAIR * FPS)):
                 local_time = frame / FPS
                 current = render_frame(a, b, cached[a["id"]], cached[b["id"]],
-                                       pair_index + 1, local_time)
+                                       pair_index + 1, local_time, poem)
                 if previous_frame is not None and frame < transition_frames:
                     blend = (frame + 1) / (transition_frames + 1)
                     current = Image.blend(previous_frame, current, blend)
